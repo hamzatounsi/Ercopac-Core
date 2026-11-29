@@ -196,6 +196,11 @@ public class OrganisationAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/organisations")
+    public List<OrgAdminDtos.OrganisationOption> organisations() {
+        return service.getAssignableOrganisations();
+    }
+
     @GetMapping("/roles")
     public List<OrgAdminDtos.RoleSummary> roles() {
         return service.getRoles();

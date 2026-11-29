@@ -55,7 +55,8 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.seed.enabled=false",
         "app.bootstrap-owner.enabled=false",
-        "projectum.ai.enabled=false"
+        "projectum.ai.enabled=false",
+        "auth.two-factor.secret=integration-test-two-factor-secret-32-bytes"
 })
 @Transactional
 class FinanceForecastWorkflowTest {

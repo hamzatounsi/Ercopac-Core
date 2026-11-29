@@ -56,6 +56,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         return "OPTIONS".equalsIgnoreCase(request.getMethod())
                 || path.equals("/api/auth/login")
+                || path.equals("/api/auth/2fa/verify")
+                || path.equals("/api/auth/2fa/resend")
                 || path.equals("/api/auth/password-reset/request")
                 || path.equals("/api/auth/password-reset/reset")
                 || path.equals("/api/health")

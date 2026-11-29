@@ -1,5 +1,6 @@
 package com.ercopac.ercopac_tracker.user.service;
 
+import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
 import com.ercopac.ercopac_tracker.organisation.domain.Organisation;
 import com.ercopac.ercopac_tracker.organisation.repository.OrganisationRepository;
 import com.ercopac.ercopac_tracker.security.DepartmentScope;
@@ -64,6 +65,7 @@ class SupplierServiceDepartmentScopeTest {
     @Mock DepartmentRepository departmentRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock TaskResourceAssignmentRepository taskResourceAssignmentRepository;
+    @Mock TrustedDeviceService trustedDeviceService;
 
     private SupplierService supplierService;
     private ResourceService resourceService;
@@ -82,7 +84,8 @@ class SupplierServiceDepartmentScopeTest {
         supplierService = new SupplierService(supplierRepository, organisationRepository, securityUtils,
                 resourceTypeRepository, departmentScope);
         resourceService = new ResourceService(userRepository, organisationRepository, resourceTypeRepository,
-                departmentRepository, passwordEncoder, securityUtils, taskResourceAssignmentRepository, departmentScope);
+                departmentRepository, passwordEncoder, securityUtils, taskResourceAssignmentRepository, departmentScope,
+                trustedDeviceService);
 
         organisation = new Organisation();
         organisation.setId(ORG);
@@ -226,6 +229,21 @@ class SupplierServiceDepartmentScopeTest {
         assertForbidden(() -> resourceService.getResourceById(30L));
         assertForbidden(() -> resourceService.updateResourceStatus(30L, false));
         assertThat(instEngineer.isActive()).isTrue();
+        verify(trustedDeviceService, never()).revokeAll(any());
+    }
+
+    @Test
+    void deactivatingAResourceRevokesItsTrustedDevices() {
+        authenticate("DEPARTMENT_MANAGER");
+        AppUser swEngineer = user(31L, "SW", pc, Role.EMPLOYEE);
+        when(userRepository.findByIdAndOrganisation_Id(31L, ORG)).thenReturn(Optional.of(swEngineer));
+
+        resourceService.updateResourceStatus(31L, true);
+        verify(trustedDeviceService, never()).revokeAll(any());
+
+        resourceService.updateResourceStatus(31L, false);
+        assertThat(swEngineer.isActive()).isFalse();
+        verify(trustedDeviceService).revokeAll(31L);
     }
 
     @Test

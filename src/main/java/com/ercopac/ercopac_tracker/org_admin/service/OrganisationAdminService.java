@@ -4,10 +4,12 @@ import com.ercopac.ercopac_tracker.admin.domain.Customer;
 import com.ercopac.ercopac_tracker.admin.repository.CustomerRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetRequestRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetStatus;
+import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
 import com.ercopac.ercopac_tracker.department.domain.Department;
 import com.ercopac.ercopac_tracker.department.repository.DepartmentRepository;
 import com.ercopac.ercopac_tracker.org_admin.dto.OrgAdminDtos;
 import com.ercopac.ercopac_tracker.organisation.domain.Organisation;
+import com.ercopac.ercopac_tracker.organisation.domain.OrganisationStatus;
 import com.ercopac.ercopac_tracker.organisation.repository.OrganisationRepository;
 import com.ercopac.ercopac_tracker.platform_permissions.domain.PermissionModule;
 import com.ercopac.ercopac_tracker.platform_permissions.domain.RolePermission;
@@ -102,6 +104,7 @@ public class OrganisationAdminService {
     private final RolePermissionRepository permissionRepository;
     private final PasswordEncoder passwordEncoder;
     private final CustomerRepository customerRepository;
+    private final TrustedDeviceService trustedDeviceService;
 
     public OrganisationAdminService(
             SecurityUtils securityUtils,
@@ -114,7 +117,8 @@ public class OrganisationAdminService {
             PasswordResetRequestRepository passwordResetRepository,
             RolePermissionRepository permissionRepository,
             PasswordEncoder passwordEncoder,
-            CustomerRepository customerRepository
+            CustomerRepository customerRepository,
+            TrustedDeviceService trustedDeviceService
     ) {
         this.securityUtils = securityUtils;
         this.organisationRepository = organisationRepository;
@@ -127,6 +131,7 @@ public class OrganisationAdminService {
         this.permissionRepository = permissionRepository;
         this.passwordEncoder = passwordEncoder;
         this.customerRepository = customerRepository;
+        this.trustedDeviceService = trustedDeviceService;
     }
 
     @Transactional(readOnly = true)
@@ -266,8 +271,16 @@ public class OrganisationAdminService {
         );
     }
 
+    /** Organisations a user account can be assigned to (suspended ones excluded). */
+    public List<OrgAdminDtos.OrganisationOption> getAssignableOrganisations() {
+        return organisationRepository.findAll(Sort.by("name")).stream()
+                .filter(organisation -> organisation.getStatus() != OrganisationStatus.SUSPENDED)
+                .map(organisation -> new OrgAdminDtos.OrganisationOption(organisation.getId(), organisation.getName()))
+                .toList();
+    }
+
     public OrgAdminDtos.UserSummary createUser(OrgAdminDtos.CreateUserRequest request) {
-        Organisation organisation = currentOrganisation();
+        Organisation organisation = resolveTargetOrganisation(request.organisationId(), currentOrganisation());
         Long organisationId = organisation.getId();
         Set<Role> roles = parseAssignableRoles(request.roles());
         if (roles.contains(Role.CLIENT)) {
@@ -302,11 +315,16 @@ public class OrganisationAdminService {
     }
 
     public OrgAdminDtos.UserSummary updateUser(Long id, OrgAdminDtos.UpdateUserRequest request) {
-        Organisation organisation = currentOrganisation();
-        Long organisationId = organisation.getId();
-        AppUser user = findOrganisationUser(id, organisationId);
+        Organisation currentOrganisation = currentOrganisation();
+        AppUser user = findOrganisationUser(id, currentOrganisation.getId());
         if (user.isCustomerUser()) {
             throw notFound("User not found.");
+        }
+        Organisation organisation = resolveTargetOrganisation(request.organisationId(), currentOrganisation);
+        Long organisationId = organisation.getId();
+        boolean organisationChanged = !organisationId.equals(currentOrganisation.getId());
+        if (organisationChanged && user.getId().equals(securityUtils.getCurrentUserId())) {
+            throw conflict("You cannot move your own account to another organisation.");
         }
         Set<Role> targetRoles = request.roles() != null && !request.roles().isEmpty()
                 ? parseAssignableRoles(request.roles())
@@ -334,32 +352,38 @@ public class OrganisationAdminService {
                 });
         validateEmployeeCode(request.employeeCode(), organisationId, user.getId());
 
-        if (targetActive && (!user.isActive() || !targetRoles.equals(user.getRoles()))) {
-            if (!user.isActive()) {
+        if (targetActive && (organisationChanged || !user.isActive() || !targetRoles.equals(user.getRoles()))) {
+            if (organisationChanged || !user.isActive()) {
                 enforceActiveCapacity(organisation);
             }
             targetRoles.stream()
-                    .filter(role -> !user.isActive() || !alreadyConsumesLicence(user.getRoles(), role))
+                    .filter(role -> organisationChanged || !user.isActive() || !alreadyConsumesLicence(user.getRoles(), role))
                     .forEach(role -> enforceRoleCapacity(organisation, role));
         }
 
         user.setFullName(request.fullName().trim());
         user.setEmail(email);
+        user.setOrganisation(organisation);
         user.setRoles(targetRoles);
         user.setInternalUser(targetRoles.stream().anyMatch(Role::requiresResourceProfile));
         user.setEmployeeCode(normalizeUpper(request.employeeCode()));
         user.setJobTitle(normalize(request.jobTitle()));
+        boolean endsDeviceTrust = endsDeviceTrust(user, targetActive, request.password());
         user.setActive(targetActive);
-        
+
         // ✅ NOUVEAU : Mettre à jour le mot de passe uniquement s'il est fourni
         if (request.password() != null && !request.password().isBlank()) {
             validatePassword(request.password(), organisation);
             user.setPasswordHash(passwordEncoder.encode(request.password()));
         }
-        
+
         applyResourceProfile(user, targetRoles, request.departmentId(), request.resourceTypeId(), organisationId);
 
-        return toUserSummary(userRepository.save(user));
+        AppUser saved = userRepository.save(user);
+        if (endsDeviceTrust) {
+            trustedDeviceService.revokeAll(user.getId());
+        }
+        return toUserSummary(saved);
     }
 
     public OrgAdminDtos.UserSummary updateUserStatus(Long id, boolean active) {
@@ -376,8 +400,18 @@ public class OrganisationAdminService {
             user.getRoles().forEach(role -> enforceRoleCapacity(organisation, role));
         }
 
+        boolean endsDeviceTrust = endsDeviceTrust(user, active, null);
         user.setActive(active);
-        return toUserSummary(userRepository.save(user));
+        AppUser saved = userRepository.save(user);
+        if (endsDeviceTrust) {
+            trustedDeviceService.revokeAll(user.getId());
+        }
+        return toUserSummary(saved);
+    }
+
+    /** Deactivating an account or setting a new password ends the trust of all its browsers. */
+    private static boolean endsDeviceTrust(AppUser user, boolean targetActive, String newPassword) {
+        return (user.isActive() && !targetActive) || (newPassword != null && !newPassword.isBlank());
     }
     // ---------- Customer users (Customer Users page) ----------
 
@@ -474,6 +508,7 @@ public class OrganisationAdminService {
         user.setFullName(request.fullName().trim());
         user.setEmail(email);
         user.setJobTitle(normalize(request.jobTitle()));
+        boolean endsDeviceTrust = endsDeviceTrust(user, targetActive, request.password());
         user.setActive(targetActive);
         if (request.password() != null && !request.password().isBlank()) {
             validatePassword(request.password(), organisation);
@@ -481,7 +516,11 @@ public class OrganisationAdminService {
         }
         applyCustomerProfile(user, customer);
 
-        return toUserSummary(userRepository.save(user));
+        AppUser saved = userRepository.save(user);
+        if (endsDeviceTrust) {
+            trustedDeviceService.revokeAll(user.getId());
+        }
+        return toUserSummary(saved);
     }
 
     public OrgAdminDtos.UserSummary updateCustomerUserStatus(Long id, boolean active) {
@@ -548,6 +587,7 @@ public class OrganisationAdminService {
         // et préserve l'historique des données (objectifs, tickets, activités, etc.).
         user.setActive(false);
         userRepository.save(user);
+        trustedDeviceService.revokeAll(user.getId());
     }
     @Transactional(readOnly = true)
     public List<OrgAdminDtos.DepartmentSummary> getDepartments() {
@@ -910,6 +950,19 @@ public class OrganisationAdminService {
     private Department findDepartment(Long departmentId, Long organisationId) {
         return departmentRepository.findByIdAndOrganisation_Id(departmentId, organisationId)
                 .orElseThrow(() -> notFound("Department not found."));
+    }
+
+    /** Null keeps the given organisation; otherwise the target must exist and not be suspended. */
+    private Organisation resolveTargetOrganisation(Long organisationId, Organisation current) {
+        if (organisationId == null || organisationId.equals(current.getId())) {
+            return current;
+        }
+        Organisation target = organisationRepository.findById(organisationId)
+                .orElseThrow(() -> new IllegalArgumentException("Selected organisation does not exist."));
+        if (target.getStatus() == OrganisationStatus.SUSPENDED) {
+            throw new IllegalArgumentException("Selected organisation is suspended.");
+        }
+        return target;
     }
 
     private Organisation currentOrganisation() {

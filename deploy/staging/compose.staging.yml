@@ -65,6 +65,8 @@ services:
         target: spring.datasource.password
       - source: jwt_secret
         target: jwt.secret
+      - source: two_factor_secret
+        target: auth.two-factor.secret
       - source: demo_password
         target: app.staging-seed.password
     volumes:
@@ -163,5 +165,7 @@ secrets:
     file: ../../../secrets/postgres_password
   jwt_secret:
     file: ../../../secrets/jwt_secret
+  two_factor_secret:
+    file: ../../../secrets/two_factor_secret
   demo_password:
     file: ../../../secrets/demo_password

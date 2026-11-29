@@ -3,6 +3,7 @@ package com.ercopac.ercopac_tracker.org_admin.service;
 import com.ercopac.ercopac_tracker.admin.domain.Customer;
 import com.ercopac.ercopac_tracker.admin.repository.CustomerRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetRequestRepository;
+import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
 import com.ercopac.ercopac_tracker.department.domain.Department;
 import com.ercopac.ercopac_tracker.department.repository.DepartmentRepository;
 import com.ercopac.ercopac_tracker.org_admin.dto.OrgAdminDtos;
@@ -59,6 +60,7 @@ class OrganisationAdminServiceTest {
     @Mock private RolePermissionRepository permissionRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private CustomerRepository customerRepository;
+    @Mock private TrustedDeviceService trustedDeviceService;
 
     private OrganisationAdminService service;
     private Organisation organisation;
@@ -76,7 +78,8 @@ class OrganisationAdminServiceTest {
                 passwordResetRepository,
                 permissionRepository,
                 passwordEncoder,
-                customerRepository
+                customerRepository,
+                trustedDeviceService
         );
 
         organisation = new Organisation();
@@ -147,6 +150,60 @@ class OrganisationAdminServiceTest {
                     assertThat(exception.getStatusCode().value()).isEqualTo(409);
                     assertThat(exception.getReason()).contains("At least one active Organisation Admin");
                 });
+    }
+
+    @Test
+    void deactivatingAUserRevokesTheirTrustedDevices() {
+        AppUser target = user(21L, Role.SALES_MANAGER, true);
+        when(userRepository.findByIdAndOrganisation_Id(21L, 10L)).thenReturn(Optional.of(target));
+        when(securityUtils.getCurrentUserId()).thenReturn(22L);
+        when(userRepository.save(target)).thenReturn(target);
+
+        service.updateUserStatus(21L, false);
+
+        assertThat(target.isActive()).isFalse();
+        verify(trustedDeviceService).revokeAll(21L);
+    }
+
+    @Test
+    void keepingAUserActiveLeavesTheirTrustedDevices() {
+        AppUser target = user(21L, Role.CLIENT, true);
+        when(userRepository.findByIdAndOrganisation_Id(21L, 10L)).thenReturn(Optional.of(target));
+        when(securityUtils.getCurrentUserId()).thenReturn(99L);
+        when(userRepository.save(target)).thenReturn(target);
+
+        service.updateUserStatus(21L, true);
+        service.updateUser(21L, new OrgAdminDtos.UpdateUserRequest(
+                "Admin", "admin@example.com", Set.of("CLIENT"),
+                null, null, null, null, true));
+
+        verify(trustedDeviceService, never()).revokeAll(any());
+    }
+
+    @Test
+    void settingANewPasswordForAUserRevokesTheirTrustedDevices() {
+        AppUser target = user(21L, Role.CLIENT, true);
+        when(userRepository.findByIdAndOrganisation_Id(21L, 10L)).thenReturn(Optional.of(target));
+        when(securityUtils.getCurrentUserId()).thenReturn(99L);
+        when(userRepository.save(target)).thenReturn(target);
+
+        service.updateUser(21L, new OrgAdminDtos.UpdateUserRequest(
+                "Admin", "admin@example.com", Set.of("CLIENT"),
+                null, null, null, null, true, null, "NewPassword123"));
+
+        verify(trustedDeviceService).revokeAll(21L);
+    }
+
+    @Test
+    void deletingAUserDeactivatesItAndRevokesTheirTrustedDevices() {
+        AppUser target = user(21L, Role.SALES_MANAGER, true);
+        when(userRepository.findByIdAndOrganisation_Id(21L, 10L)).thenReturn(Optional.of(target));
+        when(securityUtils.getCurrentUserId()).thenReturn(22L);
+
+        service.deleteUser(21L);
+
+        assertThat(target.isActive()).isFalse();
+        verify(trustedDeviceService).revokeAll(21L);
     }
 
     @Test

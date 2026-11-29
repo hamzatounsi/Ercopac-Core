@@ -17,7 +17,23 @@ public class AuthDtos {
             boolean passwordResetRequired,
             String resetStatus,
             String resetToken,
-            String message
+            String message,
+            // Sign-in from an untrusted browser: token is null until the e-mail code is verified
+            boolean twoFactorRequired,
+            String challengeId,
+            String maskedEmail,
+            Long codeExpiresInSeconds,
+            Long resendAvailableInSeconds
+    ) {}
+
+    public record TwoFactorVerifyRequest(String challengeId, String code) {}
+
+    public record TwoFactorResendRequest(String challengeId) {}
+
+    public record TwoFactorChallengeResponse(
+            String maskedEmail,
+            long codeExpiresInSeconds,
+            long resendAvailableInSeconds
     ) {}
 
     public record ForgotPasswordRequest(String email) {}

@@ -161,6 +161,21 @@ class JwtAuthFilterTest {
         when(userRepository.findByEmail1("admin@example.com")).thenReturn(Optional.of(user));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/auth/login", "/api/auth/2fa/verify", "/api/auth/2fa/resend"})
+    void signInEndpointsIgnoreAStaleBearerToken(String path) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setServletPath(path);
+        request.addHeader("Authorization", "Bearer expired-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        verify(chain).doFilter(request, response);
+        verify(jwtService, never()).extractUsername(org.mockito.ArgumentMatchers.anyString());
+    }
+
     private MockHttpServletResponse filter(String token, String path) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
         request.setServletPath(path);

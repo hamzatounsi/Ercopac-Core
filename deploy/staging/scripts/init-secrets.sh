@@ -22,12 +22,16 @@ fi
 if [[ ! -s "${staging_root}/secrets/jwt_secret" ]]; then
   openssl rand -base64 64 | tr -d '\n' > "${staging_root}/secrets/jwt_secret"
 fi
+if [[ ! -s "${staging_root}/secrets/two_factor_secret" ]]; then
+  openssl rand -base64 48 | tr -d '\n' > "${staging_root}/secrets/two_factor_secret"
+fi
 if [[ ! -s "${staging_root}/secrets/demo_password" ]]; then
   openssl rand -base64 30 | tr -d '\n' > "${staging_root}/secrets/demo_password"
 fi
 
 chmod 0600 "${staging_root}/secrets/postgres_password" \
   "${staging_root}/secrets/jwt_secret" \
+  "${staging_root}/secrets/two_factor_secret" \
   "${staging_root}/secrets/demo_password"
 
 if [[ ! -e "${staging_root}/.env" ]]; then
