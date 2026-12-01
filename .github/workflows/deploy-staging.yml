@@ -38,30 +38,12 @@ jobs:
           USER: ${{ secrets.STAGING_USER }}
           PORT: ${{ secrets.STAGING_SSH_PORT }}
         run: |
-          candidates=(
-            "deploy-service.sh backend $GITHUB_SHA"
-            "deploy-service backend $GITHUB_SHA"
-            "deploy backend $GITHUB_SHA"
-            "deploy-backend $GITHUB_SHA"
+          ssh -i ~/.ssh/staging_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -p "$PORT" \
+            "$USER@$HOST" \
             "staging-deploy backend $GITHUB_SHA"
-            "deploy staging backend $GITHUB_SHA"
-          )
-          for cmd in "${candidates[@]}"; do
-            echo ">>> Essai : ${cmd/$GITHUB_SHA/<sha>}"
-            rc=0
-            ssh -i ~/.ssh/staging_key \
-              -o BatchMode=yes \
-              -o StrictHostKeyChecking=yes \
-              -p "$PORT" \
-              "$USER@$HOST" \
-              "$cmd" || rc=$?
-            if [ "$rc" -ne 126 ]; then
-              echo ">>> Format accepté : ${cmd/$GITHUB_SHA/<sha>} (code $rc)"
-              exit "$rc"
-            fi
-          done
-          echo "Aucun format accepté par le garde SSH." >&2
-          exit 126
 
       - name: Deployment summary
         run: echo "Backend deployed commit $GITHUB_SHA"
