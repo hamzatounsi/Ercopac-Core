@@ -1,4 +1,3 @@
-
 name: Deploy Backend to Staging
 
 on:
@@ -15,11 +14,12 @@ concurrency:
 
 jobs:
   deploy:
-      name: Deploy Backend
-      if: github.ref == 'refs/heads/staging'
-      runs-on: ubuntu-latest
-      environment: staging 
- steps:
+    name: Deploy Backend
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
       - name: Configure staging SSH
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
