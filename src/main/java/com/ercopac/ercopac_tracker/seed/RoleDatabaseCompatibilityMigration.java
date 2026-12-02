@@ -52,7 +52,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
                     where role is not null and role not in (
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE', 'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
-                        'H24', 'H24_LEAD'
+                        'H24', 'H24_LEAD', 'PMO'
                     )
                     """, Integer.class);
             if (unsupportedLegacyRoles != null && unsupportedLegacyRoles > 0) {
@@ -120,7 +120,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
                     'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                     'DEPARTMENT_MANAGER', 'EMPLOYEE',
                     'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
-                    'H24', 'H24_LEAD'
+                    'H24', 'H24_LEAD', 'PMO'
                   )
                 """, Integer.class);
         if (unsupportedRoles != null && unsupportedRoles > 0) {
@@ -134,7 +134,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE',
                         'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
-                        'H24', 'H24_LEAD'
+                        'H24', 'H24_LEAD', 'PMO'
                     )
                 )
                 """);
@@ -145,7 +145,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE',
                         'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
-                        'H24', 'H24_LEAD'
+                        'H24', 'H24_LEAD', 'PMO'
                     )
                 )
                 """);

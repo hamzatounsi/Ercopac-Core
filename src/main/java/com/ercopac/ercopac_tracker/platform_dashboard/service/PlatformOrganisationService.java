@@ -313,6 +313,7 @@ public class PlatformOrganisationService {
             case PLATFORM_OWNER -> "Platform Owner";
             case H24 -> "Agent H24";
             case H24_LEAD -> "Lead H24";
+            case PMO -> "PMO";
         };
     }
     private PlatformOrganisationDto toDto(Organisation organisation) {

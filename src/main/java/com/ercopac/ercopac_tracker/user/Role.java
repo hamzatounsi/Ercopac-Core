@@ -13,7 +13,8 @@ public enum Role {
     SYSTEM_ENGINEER,
     CLIENT,
     H24,        // 👈 NOUVEAU RÔLE
-    H24_LEAD;   // 👈 NOUVEAU RÔLE
+    H24_LEAD,
+    PMO;   // 👈 NOUVEAU RÔLE
 
     public boolean requiresResourceProfile() {
         return this == PROJECT_MANAGER
@@ -37,6 +38,7 @@ public enum Role {
     public boolean isSalesManagerRole() {
         return this == SALES_MANAGER_LEAD || this == SALES_MANAGER || this == SYSTEM_ENGINEER;
     }
+    public boolean isPmoRole() { return this == PMO; } 
 
     // 👇 NOUVELLE MÉTHODE UTILITAIRE pour sécuriser le contrôleur Ticketing
     public boolean isH24Role() {

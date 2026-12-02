@@ -97,7 +97,8 @@ public class DataSeeder implements CommandLineRunner {
         
         AppUser employee1 = seedUser("employee3@pharmastore.com", "John Developer", defaultPassword, Role.EMPLOYEE, org, "Engineering", deptEng, engineeringType);
         AppUser employee2 = seedUser("employee2@pharmastore.com", "Emma Planner", defaultPassword, Role.EMPLOYEE, org, "Design", deptDesign, projectManagerType);
-
+        AppUser pmo = seedUser("pmo@pharmastore.com", "Priya PMO Analyst",
+                defaultPassword, Role.PMO, org, "Management", deptDesign, projectManagerType);
         seedGeneralManagerPermissions(org);
 
         // =========================================================

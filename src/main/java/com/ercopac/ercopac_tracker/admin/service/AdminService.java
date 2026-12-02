@@ -372,7 +372,7 @@ public class AdminService {
             case PLATFORM_OWNER -> 0;
             case SALES_MANAGER_LEAD, SALES_MANAGER, SYSTEM_ENGINEER -> organisation.getSalesManagerLicenceLimit();
             case CLIENT -> organisation.getClientLicenceLimit();
-            case H24, H24_LEAD -> Integer.MAX_VALUE; // 👈 AJOUT : Limite illimitée par défaut (à adapter si besoin)
+            case H24, H24_LEAD, PMO -> Integer.MAX_VALUE;  // 👈 AJOUT : Limite illimitée par défaut (à adapter si besoin)
         };
     }
 

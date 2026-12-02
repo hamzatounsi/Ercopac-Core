@@ -280,7 +280,7 @@ public class StagingDemoDataSeeder implements CommandLineRunner {
             case EMPLOYEE -> organisation.getEmployeeLicenceLimit();
             case SALES_MANAGER_LEAD, SALES_MANAGER, SYSTEM_ENGINEER -> organisation.getSalesManagerLicenceLimit();
             case CLIENT -> organisation.getClientLicenceLimit();
-            case MANAGER, H24, H24_LEAD -> Integer.MAX_VALUE;
+            case MANAGER, H24, H24_LEAD, PMO -> Integer.MAX_VALUE;
             case PLATFORM_OWNER -> throw new IllegalArgumentException("Platform owners are not organisation members.");
         };
         long used = role.isProjectManagerRole()
