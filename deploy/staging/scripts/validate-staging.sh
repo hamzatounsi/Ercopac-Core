@@ -28,7 +28,7 @@ docker info >/dev/null
   exit 1
 }
 
-for secret in postgres_password jwt_secret demo_password; do
+for secret in postgres_password jwt_secret two_factor_secret demo_password; do
   path="${STAGING_ROOT}/secrets/${secret}"
   [[ -s "${path}" ]] || { echo "Missing or empty secret: ${path}" >&2; exit 1; }
   [[ "$(stat -c '%a' "${path}")" == "600" ]] || {
@@ -54,11 +54,13 @@ grep -q 'context: /opt/projectum-staging/backend' "${rendered}"
 grep -q 'context: /opt/projectum-staging/frontend' "${rendered}"
 grep -q 'target: spring.datasource.password' "${rendered}"
 grep -q 'target: jwt.secret' "${rendered}"
+grep -q 'target: auth.two-factor.secret' "${rendered}"
 grep -q 'target: app.staging-seed.password' "${rendered}"
 grep -q 'POSTGRES_PASSWORD_FILE: /run/secrets/db_password' "${rendered}"
 grep -q 'SPRING_CONFIG_IMPORT: configtree:/run/secrets/' "${rendered}"
 grep -q 'file: /opt/projectum-staging/secrets/postgres_password' "${rendered}"
 grep -q 'file: /opt/projectum-staging/secrets/jwt_secret' "${rendered}"
+grep -q 'file: /opt/projectum-staging/secrets/two_factor_secret' "${rendered}"
 grep -q 'file: /opt/projectum-staging/secrets/demo_password' "${rendered}"
 
 if grep -Eq 'published: "?(80|443|5432|10000)"?$' "${rendered}"; then

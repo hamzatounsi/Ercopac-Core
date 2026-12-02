@@ -1,5 +1,6 @@
 package com.ercopac.ercopac_tracker.user.service;
 
+import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
 import com.ercopac.ercopac_tracker.department.repository.DepartmentRepository;
 import com.ercopac.ercopac_tracker.organisation.domain.Organisation;
 import com.ercopac.ercopac_tracker.organisation.repository.OrganisationRepository;
@@ -37,6 +38,7 @@ public class ResourceService {
     private final SecurityUtils          securityUtils;
     private final com.ercopac.ercopac_tracker.tasks.repository.TaskResourceAssignmentRepository taskResourceAssignmentRepository;
     private final DepartmentScope        departmentScope;
+    private final TrustedDeviceService   trustedDeviceService;
 
     /** Placeholder that keeps the JPQL "in" list non-empty when a manager has no resource type at all. */
     private static final String NO_RESOURCE_TYPE = "__NONE__";
@@ -48,8 +50,10 @@ public class ResourceService {
                            PasswordEncoder passwordEncoder,
                            SecurityUtils securityUtils,
                            com.ercopac.ercopac_tracker.tasks.repository.TaskResourceAssignmentRepository taskResourceAssignmentRepository,
-                           DepartmentScope departmentScope) {
+                           DepartmentScope departmentScope,
+                           TrustedDeviceService trustedDeviceService) {
         this.taskResourceAssignmentRepository = taskResourceAssignmentRepository;
+        this.trustedDeviceService   = trustedDeviceService;
         this.departmentScope        = departmentScope;
         this.userRepository         = userRepository;
         this.organisationRepository = organisationRepository;
@@ -180,9 +184,13 @@ public class ResourceService {
         user.setCurrency(normalize(request.currency()));
         user.setColor(normalize(request.color()));
         user.setNotes(normalize(request.notes()));
+        boolean deactivated = user.isActive() && Boolean.FALSE.equals(request.active());
         user.setActive(request.active() != null ? request.active() : user.isActive());
 
         AppUser saved = userRepository.save(user);
+        if (deactivated) {
+            trustedDeviceService.revokeAll(user.getId());
+        }
         return toDetailsDto(saved);
     }
 
@@ -194,8 +202,12 @@ public class ResourceService {
             throw new IllegalArgumentException("Only internal resource accounts can be managed here");
         }
         assertResourceInScope(departmentScope.current(), user);
+        boolean deactivated = user.isActive() && !active;
         user.setActive(active);
         userRepository.save(user);
+        if (deactivated) {
+            trustedDeviceService.revokeAll(user.getId());
+        }
     }
 
     @Transactional(readOnly = true)

@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -172,8 +173,24 @@ public final class OrgAdminDtos {
 
             @Size(max = 80, message = "Job title must not exceed 80 characters")
             String jobTitle,
-            Boolean active
+            Boolean active,
+
+            // Target organisation; null keeps the current organisation
+            @Positive(message = "Select a valid organisation") Long organisationId
     ) {
+        public CreateUserRequest(
+                String fullName,
+                String email,
+                String password,
+                Set<String> roles,
+                Long departmentId,
+                Long resourceTypeId,
+                String employeeCode,
+                String jobTitle,
+                Boolean active
+        ) {
+            this(fullName, email, password, roles, departmentId, resourceTypeId, employeeCode, jobTitle, active, null);
+        }
     }
 
     public record UpdateUserRequest(
@@ -201,8 +218,26 @@ public final class OrgAdminDtos {
             String role,
             
             @Size(min = 8, max = 128, message = "Password must contain 8 to 128 characters if provided")
-            String password
+            String password,
+
+            // Target organisation; null keeps the user's current organisation
+            @Positive(message = "Select a valid organisation") Long organisationId
     ) {
+        public UpdateUserRequest(
+                String fullName,
+                String email,
+                Set<String> roles,
+                Long departmentId,
+                Long resourceTypeId,
+                String employeeCode,
+                String jobTitle,
+                Boolean active,
+                String role,
+                String password
+        ) {
+            this(fullName, email, roles, departmentId, resourceTypeId, employeeCode, jobTitle, active, role, password, null);
+        }
+
         // ✅ Constructeur à 9 arguments (utilisé par tes tests)
         public UpdateUserRequest(
                 String fullName,
@@ -334,5 +369,8 @@ public final class OrgAdminDtos {
             long totalElements,
             int totalPages
     ) {
+    }
+
+    public record OrganisationOption(Long id, String name) {
     }
 }

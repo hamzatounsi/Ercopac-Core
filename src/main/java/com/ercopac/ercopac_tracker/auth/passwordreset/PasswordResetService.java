@@ -3,6 +3,7 @@ package com.ercopac.ercopac_tracker.auth.passwordreset;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.CheckApprovedResetResponse;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.ForgotPasswordRequest;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.ResetPasswordRequest;
+import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
 import com.ercopac.ercopac_tracker.notifications.domain.NotificationChannel;
 import com.ercopac.ercopac_tracker.notifications.dto.NotificationRequest;
 import com.ercopac.ercopac_tracker.notifications.service.NotificationService;
@@ -29,6 +30,7 @@ public class PasswordResetService {
     private final PasswordEncoder passwordEncoder;
     private final ProjectumMailService mailService;
     private final String frontendBaseUrl;
+    private final TrustedDeviceService trustedDeviceService;
 
     public PasswordResetService(
             PasswordResetRequestRepository repository,
@@ -36,7 +38,8 @@ public class PasswordResetService {
             NotificationService notificationService,
             PasswordEncoder passwordEncoder,
             ProjectumMailService mailService,
-            @Value("${projectum.frontend-url:http://localhost:4200}") String frontendBaseUrl
+            @Value("${projectum.frontend-url:http://localhost:4200}") String frontendBaseUrl,
+            TrustedDeviceService trustedDeviceService
     ) {
         this.repository = repository;
         this.userRepository = userRepository;
@@ -44,6 +47,7 @@ public class PasswordResetService {
         this.passwordEncoder = passwordEncoder;
         this.mailService = mailService;
         this.frontendBaseUrl = frontendBaseUrl.replaceAll("/+$", "");
+        this.trustedDeviceService = trustedDeviceService;
     }
 
     @Transactional
@@ -203,6 +207,8 @@ public class PasswordResetService {
         }
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
+        // A new password ends the trust of every browser: the next sign-in asks for an e-mail code
+        trustedDeviceService.revokeAll(user.getId());
 
         resetRequest.setStatus(PasswordResetStatus.USED);
         resetRequest.setUsedAt(LocalDateTime.now());

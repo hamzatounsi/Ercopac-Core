@@ -2,6 +2,8 @@ package com.ercopac.ercopac_tracker.config;
 
 import com.ercopac.ercopac_tracker.customer.service.CustomerConflictException;
 import com.ercopac.ercopac_tracker.auth.LoginTemporarilyLockedException;
+import com.ercopac.ercopac_tracker.auth.twofactor.TwoFactorException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -81,6 +83,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(errorBody(HttpStatus.CONFLICT, ex.getMessage()));
     }
 
+    @ExceptionHandler(com.ercopac.ercopac_tracker.ticketing.service.TicketStatusInUseException.class)
+    public ResponseEntity<Map<String, Object>> handleTicketStatusInUse(com.ercopac.ercopac_tracker.ticketing.service.TicketStatusInUseException ex) {
+        Map<String, Object> body = errorBody(HttpStatus.CONFLICT, ex.getMessage());
+        body.put("code", "STATUS_IN_USE");
+        body.put("ticketCount", ex.getTicketCount());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     @ExceptionHandler(CustomerConflictException.class)
     public ResponseEntity<Map<String, Object>> handleCustomerConflict(CustomerConflictException ex) {
         Map<String, Object> body = errorBody(HttpStatus.CONFLICT, ex.getMessage());
@@ -110,6 +120,23 @@ public class GlobalExceptionHandler {
         );
         body.put("lockedUntil", ex.getLockedUntil());
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(body);
+    }
+
+    /** code is TWO_FACTOR_<reason> (e.g. TWO_FACTOR_INVALID_CODE) so the login page can translate it. */
+    @ExceptionHandler(TwoFactorException.class)
+    public ResponseEntity<Map<String, Object>> handleTwoFactor(TwoFactorException ex) {
+        Map<String, Object> body = errorBody(ex.getStatus(), ex.getMessage());
+        body.put("code", "TWO_FACTOR_" + ex.getReason().name());
+        if (ex.getAttemptsRemaining() != null) {
+            body.put("attemptsRemaining", ex.getAttemptsRemaining());
+        }
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(ex.getStatus());
+        if (ex.getRetryAfterSeconds() != null) {
+            body.put("retryAfterSeconds", ex.getRetryAfterSeconds());
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @ExceptionHandler(AuthenticationException.class)

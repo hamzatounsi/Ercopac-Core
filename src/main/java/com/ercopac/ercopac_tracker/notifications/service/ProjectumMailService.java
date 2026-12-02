@@ -46,4 +46,28 @@ public class ProjectumMailService {
             throw new IllegalStateException("Email could not be delivered", exception);
         }
     }
+
+    /** HTML message with a plain-text alternative for clients that do not render HTML. */
+    public void sendHtml(String recipient, String subject, String textBody, String htmlBody) {
+        if (!deliveryEnabled) {
+            log.info("Email delivery is disabled; suppressed message to {}", recipient);
+            return;
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(from, fromName);
+            helper.setTo(recipient);
+            helper.setSubject(subject);
+            helper.setText(textBody, htmlBody);
+            mailSender.send(message);
+        } catch (Exception exception) {
+            log.error("Projectum email delivery failed for recipient {}", recipient, exception);
+            throw new IllegalStateException("Email could not be delivered", exception);
+        }
+    }
+
+    public boolean isDeliveryEnabled() {
+        return deliveryEnabled;
+    }
 }
