@@ -1,4 +1,3 @@
-
 name: Deploy Backend to Staging
 
 on:
@@ -15,11 +14,12 @@ concurrency:
 
 jobs:
   deploy:
-      name: Deploy Backend
-      if: github.ref == 'refs/heads/staging'
-      runs-on: ubuntu-latest
-      environment: staging 
- steps:
+    name: Deploy Backend
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
       - name: Configure staging SSH
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -38,12 +38,27 @@ jobs:
           USER: ${{ secrets.STAGING_USER }}
           PORT: ${{ secrets.STAGING_SSH_PORT }}
         run: |
-          ssh -i ~/.ssh/staging_key \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -p "$PORT" \
-            "$USER@$HOST" \
-            "bash /opt/projectum-staging/backend/deploy/staging/scripts/deploy-service.sh backend $GITHUB_SHA"
+          for attempt in 1 2 3 4 5 6; do
+            rc=0
+            out="$(ssh -i ~/.ssh/staging_key \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -p "$PORT" \
+              "$USER@$HOST" \
+              "staging-deploy backend $GITHUB_SHA" 2>&1)" || rc=$?
+            echo "$out"
+            if [ "$rc" -eq 0 ]; then
+              exit 0
+            fi
+            if echo "$out" | grep -q "available RAM"; then
+              echo ">>> RAM insuffisante, nouvel essai dans 5 minutes (essai $attempt/6)"
+              sleep 300
+            else
+              exit "$rc"
+            fi
+          done
+          echo "RAM toujours insuffisante après 6 essais." >&2
+          exit 1
 
       - name: Deployment summary
         run: echo "Backend deployed commit $GITHUB_SHA"
