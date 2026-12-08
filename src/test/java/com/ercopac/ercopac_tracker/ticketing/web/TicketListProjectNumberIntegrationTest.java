@@ -31,7 +31,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// GET /api/tickets returns the NÂ° Commessa (resolvedProjectNumber) whichever way the ticket got it:
+// GET /api/tickets returns the N° Commessa (resolvedProjectNumber) whichever way the ticket got it:
 // typed by hand, copied from the linked Projectum project, or read from the project of its equipment.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:ticket_commessa;DB_CLOSE_DELAY=-1;NON_KEYWORDS=VALUE",

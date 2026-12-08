@@ -39,6 +39,8 @@ public class Ticket {
     // Customer company, project and equipment the ticket is about (Customers settings), plus the L2 technician handling an escalation
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "customer_id") private Customer customer;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "project_id") private Project project;
+    // Project added by hand in the customer's Projects tab (ticket_customer_projects); at most one of project / customerProject
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "customer_project_id") private TicketCustomerProject customerProject;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "equipment_id") private TicketCustomerEquipment equipment;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "l2_technician_id") private AppUser l2Technician;
     // Customer and project as saved on the ticket: copied from Projectum when linked (customer / project set),
@@ -72,6 +74,7 @@ public class Ticket {
     public String getSite(){return site;} public void setSite(String v){site=v;} public int getEscalationLevel(){return escalationLevel;} public void setEscalationLevel(int v){escalationLevel=v;}
     public Instant getCreatedAt(){return createdAt;} public Instant getUpdatedAt(){return updatedAt;} public Instant getResolvedAt(){return resolvedAt;} public void setResolvedAt(Instant v){resolvedAt=v;} public Instant getClosedAt(){return closedAt;} public void setClosedAt(Instant v){closedAt=v;} public Instant getLastMessageAt(){return lastMessageAt;} public void setLastMessageAt(Instant v){lastMessageAt=v;} public Long getVersion(){return version;}
     public Customer getCustomer(){return customer;} public void setCustomer(Customer v){customer=v;} public Project getProject(){return project;} public void setProject(Project v){project=v;}
+    public TicketCustomerProject getCustomerProject(){return customerProject;} public void setCustomerProject(TicketCustomerProject v){customerProject=v;}
     public TicketCustomerEquipment getEquipment(){return equipment;} public void setEquipment(TicketCustomerEquipment v){equipment=v;} public AppUser getL2Technician(){return l2Technician;} public void setL2Technician(AppUser v){l2Technician=v;}
     public String getCustomerName(){return customerName;} public void setCustomerName(String v){customerName=NameNormalizer.upper(v);} public String getProjectName(){return projectName;} public void setProjectName(String v){projectName=v;}
     public String getProjectNumber(){return projectNumber;} public void setProjectNumber(String v){projectNumber=v;} public Integer getProjectYear(){return projectYear;} public void setProjectYear(Integer v){projectYear=v;}

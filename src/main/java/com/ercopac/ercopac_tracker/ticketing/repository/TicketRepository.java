@@ -2,7 +2,7 @@ package com.ercopac.ercopac_tracker.ticketing.repository;
 import com.ercopac.ercopac_tracker.ticketing.domain.*; import org.springframework.data.domain.*; import org.springframework.data.jpa.repository.*; import org.springframework.data.repository.query.Param; import java.time.Instant; import java.util.*;
 public interface TicketRepository extends JpaRepository<Ticket,Long> {
  // Fetches what the N° Commessa column reads (TicketProjectNumbers) in the same query: no per-row lazy loads
- @EntityGraph(attributePaths = {"project","equipment","equipment.project","equipment.customerProject"})
+ @EntityGraph(attributePaths = {"project","customerProject","equipment","equipment.project","equipment.customerProject"})
  @Query("select t from Ticket t where (:platform = true or t.organisation.id = :organisationId) and (:clientOnly = false or (:scopeCustomerId is not null and t.customer.id = :scopeCustomerId) or (:scopeCustomerId is null and (t.clientUser.id = :userId or t.createdByUser.id = :userId))) and (:search is null or lower(t.ticketNumber) like :search or lower(t.subject) like :search) and (:statusId is null or t.status.id = :statusId) and (:statusCode is null or t.status.code = :statusCode) and (:priority is null or t.priority = :priority) and (:category is null or t.category = :category) and (:assigneeId is null or t.assignedSalesManager.id = :assigneeId) and (:creatorId is null or t.createdByUser.id = :creatorId) and (:customerId is null or t.customer.id = :customerId) and t.createdAt >= :fromDate and t.createdAt <= :toDate")
  Page<Ticket> search(@Param("platform") boolean platform,@Param("organisationId") Long organisationId,@Param("clientOnly") boolean clientOnly,@Param("userId") Long userId,@Param("scopeCustomerId") Long scopeCustomerId,@Param("search") String search,@Param("statusId") Long statusId,@Param("statusCode") String statusCode,@Param("priority") TicketPriority priority,@Param("category") String category,@Param("assigneeId") Long assigneeId,@Param("creatorId") Long creatorId,@Param("customerId") Long customerId,@Param("fromDate") Instant fromDate,@Param("toDate") Instant toDate,Pageable pageable);
  Optional<Ticket> findFirstByTicketNumberStartingWithOrderByTicketNumberDesc(String prefix);
@@ -21,6 +21,7 @@ public interface TicketRepository extends JpaRepository<Ticket,Long> {
  long countOpenByCustomer(@Param("customerId") Long customerId);
  long countByProject_Id(Long projectId);
  boolean existsByEquipment_Id(Long equipmentId);
+ boolean existsByCustomerProject_Id(Long customerProjectId);
  // Ticket settings: categories and statuses in use
  long countByOrganisation_IdAndCategory(Long organisationId,String category);
  long countByStatus_Id(Long statusId);

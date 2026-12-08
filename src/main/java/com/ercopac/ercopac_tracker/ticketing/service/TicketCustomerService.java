@@ -89,9 +89,7 @@ public class TicketCustomerService {
  /** Projects tab: the customer's Projectum projects followed by the ones entered by hand. */
  public List<ProjectDto> projects(Long customerId) {
   Long org = staffOrg(); customer(customerId, org);
-  List<ProjectDto> result = new ArrayList<>(projectsOf(org, customerId));
-  manualProjects.findByOrganisation_IdAndCustomer_IdOrderByNameAsc(org, customerId).stream().map(TicketCustomerService::project).forEach(result::add);
-  return result;
+  return customerProjectsOf(org, customerId);
  }
  public ProjectDto createManualProject(Long customerId, ManualProjectRequest r) {
   Long org = leadOrg(); Customer c = customer(customerId, org);
@@ -102,6 +100,7 @@ public class TicketCustomerService {
  public void deleteManualProject(Long customerId, Long projectId) {
   TicketCustomerProject p = manualProject(customerId, projectId, leadOrg());
   if (equipment.existsByCustomerProject_Id(projectId)) throw conflict("Equipment is linked to this project; change it first.");
+  if (tickets.existsByCustomerProject_Id(projectId)) throw conflict("Tickets are linked to this project; change them first.");
   manualProjects.delete(p);
  }
  /** Year shown for a Projectum project: the year of its planned start (Projectum has no separate year field). */
@@ -126,7 +125,8 @@ public class TicketCustomerService {
    List<ProjectDto> any = me.hasAnyRole(TicketSettingsService.SUPPORT_ROLES) ? projectsOf(org, null) : List.of();
    return new FormOptions(choices, null, List.of(), List.of(), any);
   }
-  return new FormOptions(choices, chosen, sitesOf(org, chosen), equipmentOf(org, chosen), projectsOf(org, chosen));
+  // Same projects as the customer's Projects tab, including the ones added there by hand
+  return new FormOptions(choices, chosen, sitesOf(org, chosen), equipmentOf(org, chosen), customerProjectsOf(org, chosen));
  }
 
  // ---------- manual customers and import ----------
@@ -216,6 +216,12 @@ public class TicketCustomerService {
   if (customer != null && p.getCustomerEntity() != null && !p.getCustomerEntity().getId().equals(customer.getId())) throw bad("The project belongs to another customer.");
   return p;
  }
+ /** Project added by hand in the Projects tab; it always belongs to a customer, so a ticket needs that customer. */
+ public TicketCustomerProject requireManualProject(Long projectId, Customer customer, Long org) {
+  TicketCustomerProject p = manualProjects.findByIdAndOrganisation_Id(projectId, org).orElseThrow(() -> bad("Project not found."));
+  if (customer == null || !p.getCustomer().getId().equals(customer.getId())) throw bad("The project belongs to another customer.");
+  return p;
+ }
  public TicketCustomerEquipment requireEquipment(Long equipmentId, Customer customer, Long org) {
   TicketCustomerEquipment e = equipment.findByIdAndOrganisation_Id(equipmentId, org).orElseThrow(() -> bad("Equipment not found."));
   if (customer == null || !e.getCustomer().getId().equals(customer.getId())) throw bad("The equipment belongs to another customer.");
@@ -267,6 +273,12 @@ public class TicketCustomerService {
  private List<ProjectDto> projectsOf(Long org, Long customerId) {
   return projects.findAllByOrganisationId(org).stream().filter(p -> customerId == null || (p.getCustomerEntity() != null && p.getCustomerEntity().getId().equals(customerId)))
     .sorted(Comparator.comparing(p -> Objects.toString(p.getName(), ""))).map(p -> new ProjectDto(p.getId(), p.getCode(), p.getName(), p.getProjectPhase(), projectYear(p), false)).toList();
+ }
+ /** Projects tab of a customer: its Projectum projects followed by the ones added by hand (manual = true). */
+ private List<ProjectDto> customerProjectsOf(Long org, Long customerId) {
+  List<ProjectDto> result = new ArrayList<>(projectsOf(org, customerId));
+  manualProjects.findByOrganisation_IdAndCustomer_IdOrderByNameAsc(org, customerId).stream().map(TicketCustomerService::project).forEach(result::add);
+  return result;
  }
  private static ProjectDto project(TicketCustomerProject p) { return new ProjectDto(p.getId(), p.getProjectNumber(), p.getName(), null, p.getProjectYear(), true); }
  private SiteDto site(TicketCustomerSite s) { return new SiteDto(s.getId(), s.getName(), s.getAddress(), equipment.countBySite_Id(s.getId())); }

@@ -49,6 +49,19 @@ class TicketProjectNumbersTest {
     }
 
     @Test
+    void linkedProjectOfTheProjectsTabGivesItsNumberAndHidesTheEquipmentOne() {
+        Ticket t = new Ticket();
+        t.setCustomerProject(customerProject("C-2026-900"));
+        t.setEquipment(equipment(project("P-EQUIP"), null));
+
+        assertThat(TicketProjectNumbers.savedOrLinked(t)).isEqualTo("C-2026-900");
+        assertThat(TicketProjectNumbers.resolve(t)).isEqualTo("C-2026-900");
+
+        t.getCustomerProject().setProjectNumber(null);
+        assertThat(TicketProjectNumbers.resolve(t)).isNull();
+    }
+
+    @Test
     void blankNumberOnTheTicketFallsBackToTheLinkedProject() {
         Ticket t = new Ticket();
         t.setProject(project("P-2026-004"));

@@ -1,12 +1,14 @@
 package com.ercopac.ercopac_tracker.ticketing.dto;
 import com.ercopac.ercopac_tracker.ticketing.domain.*; import com.fasterxml.jackson.annotation.JsonProperty; import jakarta.validation.constraints.*; import java.time.Instant; import java.util.List;
 public final class TicketDtos { private TicketDtos(){}
- // customerId / projectId link Projectum records; when they are null, customerName and projectName/Number/Year are a manual entry
+ // customerId / projectId link Projectum records; customerProjectId links a project of the customer's Projects tab (added by hand);
+ // when they are null, customerName and projectName/Number/Year are a manual entry
  // category: code of a system (TicketCategory) or custom category of Ticket settings
  public record CreateTicketRequest(@NotBlank @Size(max=250) String subject,@NotBlank @Size(max=8000) String description,@NotBlank @Size(max=32) String category,@NotNull TicketPriority priority,TicketOrigin origin,@Size(max=160) String site,Long organisationId,Long clientUserId,@Size(max=8000) String initialMessage,Long customerId,Long projectId,Long equipmentId,Long assigneeId,
    @Size(max=180) String customerName,@Size(max=250) String projectName,@Size(max=60) String projectNumber,@Min(1900) @Max(2100) Integer projectYear,
-   @Size(max=150) String contactName,@Email @Size(max=180) String contactEmail,@Size(max=60) @Pattern(regexp=PHONE) String contactPhone){
-  public CreateTicketRequest(String subject,String description,String category,TicketPriority priority,TicketOrigin origin,String site,Long organisationId,Long clientUserId,String initialMessage,Long customerId,Long projectId,Long equipmentId,Long assigneeId){this(subject,description,category,priority,origin,site,organisationId,clientUserId,initialMessage,customerId,projectId,equipmentId,assigneeId,null,null,null,null,null,null,null);}
+   @Size(max=150) String contactName,@Email @Size(max=180) String contactEmail,@Size(max=60) @Pattern(regexp=PHONE) String contactPhone,Long customerProjectId){
+  public CreateTicketRequest(String subject,String description,String category,TicketPriority priority,TicketOrigin origin,String site,Long organisationId,Long clientUserId,String initialMessage,Long customerId,Long projectId,Long equipmentId,Long assigneeId,String customerName,String projectName,String projectNumber,Integer projectYear,String contactName,String contactEmail,String contactPhone){this(subject,description,category,priority,origin,site,organisationId,clientUserId,initialMessage,customerId,projectId,equipmentId,assigneeId,customerName,projectName,projectNumber,projectYear,contactName,contactEmail,contactPhone,null);}
+  public CreateTicketRequest(String subject,String description,String category,TicketPriority priority,TicketOrigin origin,String site,Long organisationId,Long clientUserId,String initialMessage,Long customerId,Long projectId,Long equipmentId,Long assigneeId){this(subject,description,category,priority,origin,site,organisationId,clientUserId,initialMessage,customerId,projectId,equipmentId,assigneeId,null,null,null,null,null,null,null,null);}
  }
  /** Phone of a contact person: digits, spaces and + ( ) . - / only (empty allowed). */
  public static final String PHONE="^$|^[0-9+()./ \\-]{3,60}$";
@@ -16,16 +18,18 @@ public final class TicketDtos { private TicketDtos(){}
  // Customer, site, project and equipment of a ticket; every value is replaced (null clears it).
  // A null customerId / projectId with a name is a manual entry (historical or external record).
  public record TicketContextRequest(Long customerId,@Size(max=160) String site,Long projectId,Long equipmentId,@NotNull Long version,
-   @Size(max=180) String customerName,@Size(max=250) String projectName,@Size(max=60) String projectNumber,@Min(1900) @Max(2100) Integer projectYear){
-  public TicketContextRequest(Long customerId,String site,Long projectId,Long equipmentId,Long version){this(customerId,site,projectId,equipmentId,version,null,null,null,null);}
+   @Size(max=180) String customerName,@Size(max=250) String projectName,@Size(max=60) String projectNumber,@Min(1900) @Max(2100) Integer projectYear,Long customerProjectId){
+  public TicketContextRequest(Long customerId,String site,Long projectId,Long equipmentId,Long version){this(customerId,site,projectId,equipmentId,version,null,null,null,null,null);}
+  public TicketContextRequest(Long customerId,String site,Long projectId,Long equipmentId,Long version,String customerName,String projectName,String projectNumber,Integer projectYear){this(customerId,site,projectId,equipmentId,version,customerName,projectName,projectNumber,projectYear,null);}
  }
  public record ProblemStatementRequest(@Size(max=4000) String problem,@Size(max=4000) String cause,@Size(max=4000) String solution,@NotNull Long version){}
  // statusId: an active status of the ticket organisation (Ticketing settings > Statuses); status: its code, accepted when statusId is missing
  public record StatusRequest(Long statusId,@Size(max=40) String status,@NotNull Long version){} public record PriorityRequest(@NotNull TicketPriority priority,@NotNull Long version){} public record AssignmentRequest(Long assigneeId,@NotNull Long version){} public record MessageRequest(@NotBlank @Size(max=8000) String message,boolean internalNote){}
  public record Ref(Long id,String name){}
  // projectNumber: saved on the ticket or code of the linked project (kept as is for the edit forms);
- // resolvedProjectNumber: N° Commessa to display, from every source (see TicketProjectNumbers), null when there is none
- public record UserSummary(Long id,String fullName,String email,String role){} public record TicketSummary(Long id,String ticketNumber,String subject,Long organisationId,String organisationName,String status,TicketPriority priority,String category,String site,UserSummary client,UserSummary assignee,Instant createdAt,Instant updatedAt,Instant lastMessageAt,long unreadCount,Ref customer,Ref project,UserSummary l2Technician,boolean overdue,String projectNumber,Integer projectYear,StatusRef statusRef,String resolvedProjectNumber){}
+ // resolvedProjectNumber: N° Commessa to display, from every source (see TicketProjectNumbers), null when there is none;
+ // customerProjectId: project of the customer's Projects tab the ticket is linked to (project.id is then null)
+ public record UserSummary(Long id,String fullName,String email,String role){} public record TicketSummary(Long id,String ticketNumber,String subject,Long organisationId,String organisationName,String status,TicketPriority priority,String category,String site,UserSummary client,UserSummary assignee,Instant createdAt,Instant updatedAt,Instant lastMessageAt,long unreadCount,Ref customer,Ref project,UserSummary l2Technician,boolean overdue,String projectNumber,Integer projectYear,StatusRef statusRef,String resolvedProjectNumber,Long customerProjectId){}
  // Status of a ticket as shown on badges; status (on TicketSummary) is its code
  public record StatusRef(Long id,String code,String name,String color,@JsonProperty("isClosed") boolean isClosed){}
  public record ContactPerson(String name,String email,String phone){}
