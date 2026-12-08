@@ -26,6 +26,9 @@
         <java.version>17</java.version>
         <jjwt.version>0.11.5</jjwt.version>
         <lombok.version>1.18.38</lombok.version>
+        <!-- Profile of `mvn spring-boot:run` only (local development); the packaged jar used by staging and
+             production is not affected. Override with -Dspring-boot.run.profiles=... -->
+        <spring-boot.run.profiles>dev</spring-boot.run.profiles>
     </properties>
 
     <dependencies>

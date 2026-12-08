@@ -23,7 +23,9 @@ public final class TicketDtos { private TicketDtos(){}
  // statusId: an active status of the ticket organisation (Ticketing settings > Statuses); status: its code, accepted when statusId is missing
  public record StatusRequest(Long statusId,@Size(max=40) String status,@NotNull Long version){} public record PriorityRequest(@NotNull TicketPriority priority,@NotNull Long version){} public record AssignmentRequest(Long assigneeId,@NotNull Long version){} public record MessageRequest(@NotBlank @Size(max=8000) String message,boolean internalNote){}
  public record Ref(Long id,String name){}
- public record UserSummary(Long id,String fullName,String email,String role){} public record TicketSummary(Long id,String ticketNumber,String subject,Long organisationId,String organisationName,String status,TicketPriority priority,String category,String site,UserSummary client,UserSummary assignee,Instant createdAt,Instant updatedAt,Instant lastMessageAt,long unreadCount,Ref customer,Ref project,UserSummary l2Technician,boolean overdue,String projectNumber,Integer projectYear,StatusRef statusRef){}
+ // projectNumber: saved on the ticket or code of the linked project (kept as is for the edit forms);
+ // resolvedProjectNumber: N° Commessa to display, from every source (see TicketProjectNumbers), null when there is none
+ public record UserSummary(Long id,String fullName,String email,String role){} public record TicketSummary(Long id,String ticketNumber,String subject,Long organisationId,String organisationName,String status,TicketPriority priority,String category,String site,UserSummary client,UserSummary assignee,Instant createdAt,Instant updatedAt,Instant lastMessageAt,long unreadCount,Ref customer,Ref project,UserSummary l2Technician,boolean overdue,String projectNumber,Integer projectYear,StatusRef statusRef,String resolvedProjectNumber){}
  // Status of a ticket as shown on badges; status (on TicketSummary) is its code
  public record StatusRef(Long id,String code,String name,String color,@JsonProperty("isClosed") boolean isClosed){}
  public record ContactPerson(String name,String email,String phone){}
