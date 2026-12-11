@@ -1,6 +1,7 @@
 package com.ercopac.ercopac_tracker.tasks.service;
  
 import com.ercopac.ercopac_tracker.projects.repository.ProjectRepository;
+import com.ercopac.ercopac_tracker.projects.service.ProjectAccessService;
 import com.ercopac.ercopac_tracker.tasks.domain.ProjectTask;
 import com.ercopac.ercopac_tracker.tasks.domain.TaskDependency;
 import com.ercopac.ercopac_tracker.tasks.dto.ProjectScheduleTaskResponse;
@@ -20,20 +21,24 @@ public class ProjectScheduleService {
     private final ProjectTaskRepository projectTaskRepository;
     private final ProjectRepository projectRepository;
     private final TaskDependencyRepository dependencyRepository;
+    private final ProjectAccessService projectAccessService;
  
     public ProjectScheduleService(ProjectTaskRepository projectTaskRepository,
                                   ProjectRepository projectRepository,
-                                  TaskDependencyRepository dependencyRepository) {
+                                  TaskDependencyRepository dependencyRepository,
+                                  ProjectAccessService projectAccessService) {
         this.projectTaskRepository = projectTaskRepository;
         this.projectRepository = projectRepository;
         this.dependencyRepository = dependencyRepository;
+        this.projectAccessService = projectAccessService;
     }
  
     public List<ProjectScheduleTaskResponse> getProjectSchedule(Long 
     		projectId) {
-        if (!projectRepository.existsById(projectId)) {
-            throw new IllegalArgumentException("Project not found with id: " + projectId);
-        }
+        // Same project access rule as the task, resource and supplier endpoints of the schedule page
+        // (organisation, and a project manager only on their own projects): without it the Gantt of a
+        // project the user cannot access was shown while its resource/supplier pickers were refused.
+        projectAccessService.getAccessibleProject(projectId);
  
         List<ProjectTask> tasks = projectTaskRepository
                 .findByProjectIdOrderByDisplayOrderAscIdAsc(projectId);
