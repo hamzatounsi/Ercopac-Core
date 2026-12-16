@@ -37,6 +37,15 @@ public class AppUser {
     @Column(nullable = false)
     private String passwordHash;
 
+    /**
+     * Session generation: every JWT carries the value it was issued with, and a token whose value
+     * differs from this column no longer authenticates. Only {@code UserRepository.incrementAuthVersion}
+     * changes it (an atomic SQL update), so a stale entity save can never move it back.
+     */
+    @Column(name = "auth_version", nullable = false, insertable = false, updatable = false,
+            columnDefinition = "bigint default 0")
+    private long authVersion;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
@@ -145,6 +154,7 @@ public class AppUser {
     public void setEmail(String email) { this.email = email; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public long getAuthVersion() { return authVersion; }
     public Set<Role> getRoles() { return roles; }
     public void setRoles(Collection<Role> roles) {
         this.roles.clear();

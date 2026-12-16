@@ -14,6 +14,9 @@ import java.util.List;
 
 @Service
 public class JwtService {
+    /** Claim holding users.auth_version at issue time. */
+    public static final String AUTH_VERSION_CLAIM = "authVersion";
+
     private final String secret;
 
     public JwtService(@Value("${jwt.secret}") String secret) {
@@ -84,8 +87,31 @@ public class JwtService {
             String userType,
             long expirationMillis
     ) {
+        return generateToken(userId, username, fullName, roles, organisationId, organisationName, userType,
+                null, expirationMillis);
+    }
+
+    /**
+     * Sign-in tokens: authVersion is the user's users.auth_version when the credentials were checked.
+     * A password change increments that column, and {@link #authVersionMatches} then refuses the token.
+     */
+    public String generateToken(
+            Long userId,
+            String username,
+            String fullName,
+            Collection<String> roles,
+            Long organisationId,
+            String organisationName,
+            String userType,
+            Long authVersion,
+            long expirationMillis
+    ) {
         long safeExpirationMillis = Math.max(60_000L, expirationMillis);
-        return Jwts.builder()
+        var builder = Jwts.builder();
+        if (authVersion != null) {
+            builder.claim(AUTH_VERSION_CLAIM, authVersion);
+        }
+        return builder
                 .setSubject(username)
                 .claim("userId", userId)
                 .claim("fullName", fullName)
@@ -135,6 +161,26 @@ public class JwtService {
     public Long extractOrganisationId(String token) {
         Object value = parseClaims(token).get("organisationId");
         return value == null ? null : Long.valueOf(value.toString());
+    }
+
+    /** null for tokens issued before the claim existed. */
+    public Long extractAuthVersion(String token) {
+        Object value = parseClaims(token).get(AUTH_VERSION_CLAIM);
+        return value == null ? null : Long.valueOf(value.toString());
+    }
+
+    /**
+     * Whether a token issued with tokenVersion may still authenticate a user whose current
+     * users.auth_version is currentVersion. Tokens without the claim (issued before this check was
+     * deployed) are accepted only while the user's sessions were never revoked (version 0) and only
+     * while acceptLegacyTokens is on; once all of them have expired (at most 12 hours after the
+     * deployment) the setting is turned off.
+     */
+    public static boolean authVersionMatches(Long tokenVersion, long currentVersion, boolean acceptLegacyTokens) {
+        if (tokenVersion == null) {
+            return acceptLegacyTokens && currentVersion == 0L;
+        }
+        return tokenVersion == currentVersion;
     }
 
     public String extractOrganisationName(String token) {

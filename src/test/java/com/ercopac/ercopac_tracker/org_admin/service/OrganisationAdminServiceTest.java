@@ -3,7 +3,7 @@ package com.ercopac.ercopac_tracker.org_admin.service;
 import com.ercopac.ercopac_tracker.admin.domain.Customer;
 import com.ercopac.ercopac_tracker.admin.repository.CustomerRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetRequestRepository;
-import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
+import com.ercopac.ercopac_tracker.auth.AccountCredentialService;
 import com.ercopac.ercopac_tracker.department.domain.Department;
 import com.ercopac.ercopac_tracker.department.repository.DepartmentRepository;
 import com.ercopac.ercopac_tracker.org_admin.dto.OrgAdminDtos;
@@ -60,7 +60,7 @@ class OrganisationAdminServiceTest {
     @Mock private RolePermissionRepository permissionRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private CustomerRepository customerRepository;
-    @Mock private TrustedDeviceService trustedDeviceService;
+    @Mock private AccountCredentialService credentials;
 
     private OrganisationAdminService service;
     private Organisation organisation;
@@ -79,7 +79,7 @@ class OrganisationAdminServiceTest {
                 permissionRepository,
                 passwordEncoder,
                 customerRepository,
-                trustedDeviceService
+                credentials
         );
 
         organisation = new Organisation();
@@ -162,7 +162,7 @@ class OrganisationAdminServiceTest {
         service.updateUserStatus(21L, false);
 
         assertThat(target.isActive()).isFalse();
-        verify(trustedDeviceService).revokeAll(21L);
+        verify(credentials).revokeAllSessions(21L);
     }
 
     @Test
@@ -177,7 +177,8 @@ class OrganisationAdminServiceTest {
                 "Admin", "admin@example.com", Set.of("CLIENT"),
                 null, null, null, null, true));
 
-        verify(trustedDeviceService, never()).revokeAll(any());
+        verify(credentials, never()).revokeAllSessions(any());
+        verify(credentials, never()).changePassword(any(), any());
     }
 
     @Test
@@ -189,9 +190,10 @@ class OrganisationAdminServiceTest {
 
         service.updateUser(21L, new OrgAdminDtos.UpdateUserRequest(
                 "Admin", "admin@example.com", Set.of("CLIENT"),
-                null, null, null, null, true, null, "NewPassword123"));
+                null, null, null, null, true, null, " NewPassword123 "));
 
-        verify(trustedDeviceService).revokeAll(21L);
+        // Stored exactly as typed, through the service that also ends every session
+        verify(credentials).changePassword(target, " NewPassword123 ");
     }
 
     @Test
@@ -203,7 +205,7 @@ class OrganisationAdminServiceTest {
         service.deleteUser(21L);
 
         assertThat(target.isActive()).isFalse();
-        verify(trustedDeviceService).revokeAll(21L);
+        verify(credentials).revokeAllSessions(21L);
     }
 
     @Test

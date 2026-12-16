@@ -3,7 +3,7 @@ package com.ercopac.ercopac_tracker.auth.passwordreset;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.CheckApprovedResetResponse;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.ForgotPasswordRequest;
 import com.ercopac.ercopac_tracker.auth.AuthDtos.ResetPasswordRequest;
-import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
+import com.ercopac.ercopac_tracker.auth.AccountCredentialService;
 import com.ercopac.ercopac_tracker.notifications.domain.NotificationChannel;
 import com.ercopac.ercopac_tracker.notifications.dto.NotificationRequest;
 import com.ercopac.ercopac_tracker.notifications.service.NotificationService;
@@ -12,9 +12,10 @@ import com.ercopac.ercopac_tracker.user.AppUser;
 import com.ercopac.ercopac_tracker.user.Role;
 import com.ercopac.ercopac_tracker.user.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
@@ -27,32 +28,32 @@ public class PasswordResetService {
     private final PasswordResetRequestRepository repository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
-    private final PasswordEncoder passwordEncoder;
     private final ProjectumMailService mailService;
     private final String frontendBaseUrl;
-    private final TrustedDeviceService trustedDeviceService;
+    private final AccountCredentialService credentials;
 
     public PasswordResetService(
             PasswordResetRequestRepository repository,
             UserRepository userRepository,
             NotificationService notificationService,
-            PasswordEncoder passwordEncoder,
             ProjectumMailService mailService,
             @Value("${projectum.frontend-url:http://localhost:4200}") String frontendBaseUrl,
-            TrustedDeviceService trustedDeviceService
+            AccountCredentialService credentials
     ) {
         this.repository = repository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
-        this.passwordEncoder = passwordEncoder;
         this.mailService = mailService;
         this.frontendBaseUrl = frontendBaseUrl.replaceAll("/+$", "");
-        this.trustedDeviceService = trustedDeviceService;
+        this.credentials = credentials;
     }
 
     @Transactional
     public void requestReset(ForgotPasswordRequest request) {
-        AppUser user = userRepository.findByEmail(request.email())
+        if (request == null || request.email() == null || request.email().isBlank()) {
+            return;
+        }
+        AppUser user = userRepository.findByEmailIgnoreCase(request.email().trim())
                 .orElse(null);
 
         // Security: do not reveal if email exists or not
@@ -91,7 +92,7 @@ public class PasswordResetService {
 
     @Transactional(readOnly = true)
     public CheckApprovedResetResponse checkApproved(String email) {
-        return repository.findFirstByUser_EmailAndStatusOrderByApprovedAtDesc(
+        return repository.findFirstByUser_EmailIgnoreCaseAndStatusOrderByApprovedAtDesc(
                 email,
                 PasswordResetStatus.APPROVED
         ).map(req -> {
@@ -183,17 +184,21 @@ public class PasswordResetService {
 
     @Transactional
     public void resetPassword(ResetPasswordRequest request) {
-        PasswordResetRequest resetRequest = repository.findByToken(request.token())
-                .orElseThrow(() -> new IllegalArgumentException("Invalid reset token"));
+        // Unknown, used and expired links get the same 400 answer (previously a used or expired
+        // link surfaced as an unhandled IllegalStateException, i.e. a 500)
+        if (request == null || request.token() == null || request.token().isBlank()) {
+            throw invalidResetLink();
+        }
+        PasswordResetRequest resetRequest = repository.findWithLockByToken(request.token())
+                .orElseThrow(PasswordResetService::invalidResetLink);
 
         if (resetRequest.getStatus() != PasswordResetStatus.APPROVED) {
-            throw new IllegalStateException("Reset token is not active");
+            throw invalidResetLink();
         }
 
-        if (resetRequest.getTokenExpiresAt().isBefore(LocalDateTime.now())) {
-            resetRequest.setStatus(PasswordResetStatus.EXPIRED);
-            repository.save(resetRequest);
-            throw new IllegalStateException("Reset token expired");
+        if (resetRequest.getTokenExpiresAt() == null
+                || !resetRequest.getTokenExpiresAt().isAfter(LocalDateTime.now())) {
+            throw invalidResetLink();
         }
 
         AppUser user = resetRequest.getUser();
@@ -205,15 +210,20 @@ public class PasswordResetService {
                     "Password must contain at least " + minimumLength + " characters"
             );
         }
-        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
-        // A new password ends the trust of every browser: the next sign-in asks for an e-mail code
-        trustedDeviceService.revokeAll(user.getId());
-
         resetRequest.setStatus(PasswordResetStatus.USED);
         resetRequest.setUsedAt(LocalDateTime.now());
         resetRequest.setToken(null);
         repository.save(resetRequest);
+
+        // Same transaction: the new hash, the session revocation (JWTs, trusted browsers, open
+        // e-mail codes) and the expiry of the user's other reset requests commit together.
+        // The next sign-in goes through the normal password + e-mail code steps.
+        credentials.changePassword(user, request.newPassword());
+    }
+
+    private static ResponseStatusException invalidResetLink() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "This password reset link is invalid or has expired. Please request a new one.");
     }
 
     private void sendResetLinkToUser(PasswordResetRequest request) {
@@ -221,7 +231,7 @@ public class PasswordResetService {
 
         String resetLink = frontendBaseUrl + "/reset-password?token=" + request.getToken();
         mailService.sendText(user.getEmail(), "Reset your Projectum password",
-                "Projectum password reset\n\nUse this link within 45 minutes:\n" + resetLink
+                "Projectum password reset\n\nUse this link within 1 hour:\n" + resetLink
                         + "\n\nIf you did not request this, you can ignore this email.");
 
         NotificationRequest notification = new NotificationRequest(

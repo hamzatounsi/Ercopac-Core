@@ -51,7 +51,14 @@ public class TwoFactorChallenge {
     @Column(name = "user_agent", length = 255)
     private String userAgent;
 
+    /** users.auth_version when the password was checked; a later password change voids the challenge. */
+    @Column(name = "auth_version")
+    private Long authVersion;
+
     public Long getId() { return id; }
+
+    public Long getAuthVersion() { return authVersion; }
+    public void setAuthVersion(Long authVersion) { this.authVersion = authVersion; }
 
     public AppUser getUser() { return user; }
     public void setUser(AppUser user) { this.user = user; }

@@ -3,6 +3,7 @@ package com.ercopac.ercopac_tracker.user;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -209,6 +210,23 @@ public interface UserRepository extends JpaRepository<AppUser, Long> {
 
     @Query("SELECT u FROM AppUser u LEFT JOIN FETCH u.organisation WHERE u.email = :email")
     Optional<AppUser> findByEmail1(@Param("email") String email);
+
+    /** For checks made outside a persistence context (WebSocket): the organisation is loaded too. */
+    @Query("SELECT u FROM AppUser u LEFT JOIN FETCH u.organisation WHERE u.id = :id")
+    Optional<AppUser> findWithOrganisationById(@Param("id") Long id);
+
+    /**
+     * Ends every session of the user: JWTs carrying the previous value stop authenticating.
+     * A single SQL update, so it locks the row and concurrent increments are never lost; pending
+     * entity changes (the new password hash) are flushed first so both commit together.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "update users set auth_version = auth_version + 1 where id = :userId", nativeQuery = true)
+    int incrementAuthVersion(@Param("userId") Long userId);
+
+    /** The committed value, read from the database rather than from a possibly stale entity. */
+    @Query(value = "select auth_version from users where id = :userId", nativeQuery = true)
+    Optional<Long> findAuthVersionById(@Param("userId") Long userId);
 
     @Query("select u from AppUser u join u.roles r where u.organisation.id = :organisationId and r = :role order by u.id")
     List<AppUser> findByOrganisationIdAndRole(@Param("organisationId") Long organisationId, @Param("role") Role role);

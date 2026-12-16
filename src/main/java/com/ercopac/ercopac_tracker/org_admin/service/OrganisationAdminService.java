@@ -4,7 +4,7 @@ import com.ercopac.ercopac_tracker.admin.domain.Customer;
 import com.ercopac.ercopac_tracker.admin.repository.CustomerRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetRequestRepository;
 import com.ercopac.ercopac_tracker.auth.passwordreset.PasswordResetStatus;
-import com.ercopac.ercopac_tracker.auth.twofactor.TrustedDeviceService;
+import com.ercopac.ercopac_tracker.auth.AccountCredentialService;
 import com.ercopac.ercopac_tracker.department.domain.Department;
 import com.ercopac.ercopac_tracker.department.repository.DepartmentRepository;
 import com.ercopac.ercopac_tracker.org_admin.dto.OrgAdminDtos;
@@ -104,7 +104,7 @@ public class OrganisationAdminService {
     private final RolePermissionRepository permissionRepository;
     private final PasswordEncoder passwordEncoder;
     private final CustomerRepository customerRepository;
-    private final TrustedDeviceService trustedDeviceService;
+    private final AccountCredentialService credentials;
 
     public OrganisationAdminService(
             SecurityUtils securityUtils,
@@ -118,7 +118,7 @@ public class OrganisationAdminService {
             RolePermissionRepository permissionRepository,
             PasswordEncoder passwordEncoder,
             CustomerRepository customerRepository,
-            TrustedDeviceService trustedDeviceService
+            AccountCredentialService credentials
     ) {
         this.securityUtils = securityUtils;
         this.organisationRepository = organisationRepository;
@@ -131,7 +131,7 @@ public class OrganisationAdminService {
         this.permissionRepository = permissionRepository;
         this.passwordEncoder = passwordEncoder;
         this.customerRepository = customerRepository;
-        this.trustedDeviceService = trustedDeviceService;
+        this.credentials = credentials;
     }
 
     @Transactional(readOnly = true)
@@ -368,21 +368,19 @@ public class OrganisationAdminService {
         user.setInternalUser(targetRoles.stream().anyMatch(Role::requiresResourceProfile));
         user.setEmployeeCode(normalizeUpper(request.employeeCode()));
         user.setJobTitle(normalize(request.jobTitle()));
-        boolean endsDeviceTrust = endsDeviceTrust(user, targetActive, request.password());
+        boolean deactivated = user.isActive() && !targetActive;
+        boolean passwordChanged = isNewPassword(request.password());
         user.setActive(targetActive);
 
-        // ✅ NOUVEAU : Mettre à jour le mot de passe uniquement s'il est fourni
-        if (request.password() != null && !request.password().isBlank()) {
+        // The password is only changed when one is typed; it is stored exactly as typed
+        if (passwordChanged) {
             validatePassword(request.password(), organisation);
-            user.setPasswordHash(passwordEncoder.encode(request.password()));
         }
 
         applyResourceProfile(user, targetRoles, request.departmentId(), request.resourceTypeId(), organisationId);
 
         AppUser saved = userRepository.save(user);
-        if (endsDeviceTrust) {
-            trustedDeviceService.revokeAll(user.getId());
-        }
+        endSessionsIfNeeded(saved, passwordChanged ? request.password() : null, deactivated);
         return toUserSummary(saved);
     }
 
@@ -400,18 +398,28 @@ public class OrganisationAdminService {
             user.getRoles().forEach(role -> enforceRoleCapacity(organisation, role));
         }
 
-        boolean endsDeviceTrust = endsDeviceTrust(user, active, null);
+        boolean deactivated = user.isActive() && !active;
         user.setActive(active);
         AppUser saved = userRepository.save(user);
-        if (endsDeviceTrust) {
-            trustedDeviceService.revokeAll(user.getId());
-        }
+        endSessionsIfNeeded(saved, null, deactivated);
         return toUserSummary(saved);
     }
 
     /** Deactivating an account or setting a new password ends the trust of all its browsers. */
-    private static boolean endsDeviceTrust(AppUser user, boolean targetActive, String newPassword) {
-        return (user.isActive() && !targetActive) || (newPassword != null && !newPassword.isBlank());
+    private static boolean isNewPassword(String password) {
+        return password != null && !password.isBlank();
+    }
+
+    /**
+     * A new password or a deactivation ends every session of the user (JWTs, trusted browsers,
+     * open e-mail codes), in this transaction.
+     */
+    private void endSessionsIfNeeded(AppUser user, String newPassword, boolean deactivated) {
+        if (newPassword != null) {
+            credentials.changePassword(user, newPassword);
+        } else if (deactivated) {
+            credentials.revokeAllSessions(user.getId());
+        }
     }
     // ---------- Customer users (Customer Users page) ----------
 
@@ -508,18 +516,16 @@ public class OrganisationAdminService {
         user.setFullName(request.fullName().trim());
         user.setEmail(email);
         user.setJobTitle(normalize(request.jobTitle()));
-        boolean endsDeviceTrust = endsDeviceTrust(user, targetActive, request.password());
+        boolean deactivated = user.isActive() && !targetActive;
+        boolean passwordChanged = isNewPassword(request.password());
         user.setActive(targetActive);
-        if (request.password() != null && !request.password().isBlank()) {
+        if (passwordChanged) {
             validatePassword(request.password(), organisation);
-            user.setPasswordHash(passwordEncoder.encode(request.password()));
         }
         applyCustomerProfile(user, customer);
 
         AppUser saved = userRepository.save(user);
-        if (endsDeviceTrust) {
-            trustedDeviceService.revokeAll(user.getId());
-        }
+        endSessionsIfNeeded(saved, passwordChanged ? request.password() : null, deactivated);
         return toUserSummary(saved);
     }
 
@@ -587,7 +593,7 @@ public class OrganisationAdminService {
         // et préserve l'historique des données (objectifs, tickets, activités, etc.).
         user.setActive(false);
         userRepository.save(user);
-        trustedDeviceService.revokeAll(user.getId());
+        credentials.revokeAllSessions(user.getId());
     }
     @Transactional(readOnly = true)
     public List<OrgAdminDtos.DepartmentSummary> getDepartments() {

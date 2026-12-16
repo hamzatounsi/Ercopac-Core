@@ -6,22 +6,21 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import com.ercopac.ercopac_tracker.organisation.domain.OrganisationStatus;
 import com.ercopac.ercopac_tracker.user.AppUser;
-import com.ercopac.ercopac_tracker.user.Role;
 import com.ercopac.ercopac_tracker.user.UserRepository;
 
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import java.time.Instant;
 
@@ -39,10 +38,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
+    private final boolean acceptLegacyTokens;
 
     public JwtAuthFilter(JwtService jwtService, UserRepository userRepository) {
+        this(jwtService, userRepository, true);
+    }
+
+    @Autowired
+    public JwtAuthFilter(JwtService jwtService, UserRepository userRepository,
+                         @Value(AccountSessionRules.ACCEPT_LEGACY_TOKENS_PROPERTY) boolean acceptLegacyTokens) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
+        this.acceptLegacyTokens = acceptLegacyTokens;
     }
 
     @Override
@@ -139,34 +146,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     private boolean isCurrentAccountStateValid(String token, AppUser user) {
-        if (user == null || !user.isActive() || user.getRoles().isEmpty()) {
-            return false;
-        }
-
-        if (!user.hasRole(Role.PLATFORM_OWNER) && user.getOrganisation() == null) {
-            return false;
-        }
-
-        Long tokenUserId = jwtService.extractUserId(token);
-        Set<String> tokenRoles = jwtService.extractRoles(token).stream()
-                .map(role -> role.replaceFirst("^ROLE_", ""))
-                .collect(java.util.stream.Collectors.toSet());
-        Long tokenOrganisationId = jwtService.extractOrganisationId(token);
-        Long currentOrganisationId = user.getOrganisation() == null
-                ? null
-                : user.getOrganisation().getId();
-        Set<String> currentRoles = user.getRoles().stream().map(Enum::name)
-                .collect(java.util.stream.Collectors.toSet());
-
-        if (!user.getId().equals(tokenUserId)
-                || !currentRoles.equals(tokenRoles)
-                || !java.util.Objects.equals(currentOrganisationId, tokenOrganisationId)) {
-            return false;
-        }
-
-        return user.getOrganisation() == null
-                || (user.getOrganisation().isActive()
-                && user.getOrganisation().getStatus() != OrganisationStatus.SUSPENDED);
+        return AccountSessionRules.isCurrentAccountStateValid(jwtService, token, user, acceptLegacyTokens);
     }
 
     static boolean isCustomerAllowedPath(String path) {

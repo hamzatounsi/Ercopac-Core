@@ -49,6 +49,7 @@ public class AuthService {
     private final TwoFactorService twoFactorService;
     private final TrustedDeviceService trustedDeviceService;
     private final TwoFactorCodeSender codeSender;
+    private final StagingTwoFactorBypass stagingTwoFactorBypass;
 
     public AuthService(
             AuthenticationManager authManager,
@@ -58,7 +59,8 @@ public class AuthService {
             LoginAttemptService loginAttemptService,
             TwoFactorService twoFactorService,
             TrustedDeviceService trustedDeviceService,
-            TwoFactorCodeSender codeSender
+            TwoFactorCodeSender codeSender,
+            StagingTwoFactorBypass stagingTwoFactorBypass
     ) {
         this.authManager = authManager;
         this.jwtService = jwtService;
@@ -68,6 +70,7 @@ public class AuthService {
         this.twoFactorService = twoFactorService;
         this.trustedDeviceService = trustedDeviceService;
         this.codeSender = codeSender;
+        this.stagingTwoFactorBypass = stagingTwoFactorBypass;
     }
 
     /** The response, plus the device the controller must store in the cookie (verify only). */
@@ -90,6 +93,13 @@ public class AuthService {
         AppUser user = userRepository.findByEmailIgnoreCase(username)
                 .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Authenticated user not found"));
 
+        // The session generation read before the password check must still be the committed one:
+        // a password reset committed in between must not yield a token or code for the new generation
+        long authVersion = candidateUser == null ? -1 : candidateUser.getAuthVersion();
+        if (!isCurrentAuthVersion(user.getId(), authVersion)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid username or password.");
+        }
+
         validateAccountCanLogin(user);
 
         // Password reset flows hand out no JWT, so they stay before the e-mail code step
@@ -101,33 +111,43 @@ public class AuthService {
 
         if (passwordResetRequestRepository.existsByUser_IdAndStatus(user.getId(), PasswordResetStatus.APPROVED)) {
             String resetToken = passwordResetRequestRepository
-                    .findFirstByUser_EmailAndStatusOrderByApprovedAtDesc(user.getEmail(), PasswordResetStatus.APPROVED)
+                    .findFirstByUser_EmailIgnoreCaseAndStatusOrderByApprovedAtDesc(user.getEmail(), PasswordResetStatus.APPROVED)
                     .filter(request -> request.getTokenExpiresAt() != null
                             && request.getTokenExpiresAt().isAfter(LocalDateTime.now()))
                     .map(request -> request.getToken())
                     .orElse(null);
 
-            loginAttemptService.recordSuccess(username, client.ipAddress());
-            return new LoginResult(resetResponse(user, "APPROVED", resetToken,
-                    "Password reset approved. Please set a new password."), null);
+            if (resetToken != null) {
+                loginAttemptService.recordSuccess(username, client.ipAddress());
+                return new LoginResult(resetResponse(user, "APPROVED", resetToken,
+                        "Password reset approved. Please set a new password."), null);
+            }
         }
 
         if (trustedDeviceService.isTrusted(deviceToken, user)) {
             loginAttemptService.recordSuccess(username, client.ipAddress());
-            return new LoginResult(tokenResponse(user), null);
+            return new LoginResult(tokenResponse(user, authVersion), null);
+        }
+
+        // Staging only (never production, see StagingTwoFactorBypass): skip the e-mail code. Everything
+        // above still applied; the token carries the checked generation, so a reset revokes it.
+        if (stagingTwoFactorBypass.isActive()) {
+            loginAttemptService.recordSuccess(username, client.ipAddress());
+            log.info("Staging 2FA bypass: signed in userId={} without an e-mail code", user.getId());
+            return new LoginResult(tokenResponse(user, authVersion), null);
         }
 
         // Untrusted browser: the password alone is not a successful login, so the failure
         // counter is only cleared once the code is verified
-        IssuedChallenge challenge = twoFactorService.issue(user, client.ipAddress(), client.userAgent());
+        IssuedChallenge challenge = twoFactorService.issue(user, authVersion, client.ipAddress(), client.userAgent());
         sendCode(challenge, client);
         return new LoginResult(challengeResponse(user, challenge), null);
     }
 
     public LoginResult verifyTwoFactor(TwoFactorVerifyRequest req, LoginClient client) {
-        AppUser verified;
+        TwoFactorService.VerifiedChallenge verified;
         try {
-            verified = twoFactorService.verify(req == null ? null : req.challengeId(), req == null ? null : req.code());
+            verified = twoFactorService.verifyChallenge(req == null ? null : req.challengeId(), req == null ? null : req.code());
         } catch (TwoFactorException ex) {
             if (ex.isWrongCode() && ex.getUsername() != null) {
                 // May itself throw LoginTemporarilyLockedException once the limit is reached
@@ -138,14 +158,20 @@ public class AuthService {
         }
 
         // Re-read the account: it may have been locked or deactivated while the code was pending
-        AppUser user = userRepository.findById(verified.getId())
+        AppUser user = userRepository.findById(verified.user().getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid username or password."));
         loginAttemptService.assertNotLocked(user.getEmail());
         validateAccountCanLogin(user);
 
+        // A password change after the code was sent voids it (TwoFactorService checks the same
+        // thing; this re-check covers a change committed after that check)
+        if (!isCurrentAuthVersion(user.getId(), verified.authVersion())) {
+            throw new TwoFactorException(TwoFactorException.Reason.INVALID_CHALLENGE);
+        }
+
         IssuedDevice device = trustedDeviceService.trust(user, client.ipAddress(), client.userAgent());
         loginAttemptService.recordSuccess(user.getEmail(), client.ipAddress());
-        return new LoginResult(tokenResponse(user), device);
+        return new LoginResult(tokenResponse(user, verified.authVersion()), device);
     }
 
     public TwoFactorChallengeResponse resendTwoFactorCode(TwoFactorResendRequest req, LoginClient client) {
@@ -170,7 +196,14 @@ public class AuthService {
         }
     }
 
-    private LoginResponse tokenResponse(AppUser user) {
+    /** Compares with the committed column, never with a possibly stale entity. */
+    private boolean isCurrentAuthVersion(Long userId, long authVersion) {
+        return authVersion >= 0 && userRepository.findAuthVersionById(userId)
+                .map(current -> current == authVersion)
+                .orElse(false);
+    }
+
+    private LoginResponse tokenResponse(AppUser user, long authVersion) {
         Long organisationId = user.getOrganisation() != null ? user.getOrganisation().getId() : null;
         String organisationCode = user.getOrganisation() != null ? user.getOrganisation().getCode() : null;
         String organisationName = user.getOrganisation() != null ? user.getOrganisation().getName() : null;
@@ -183,6 +216,7 @@ public class AuthService {
                 organisationId,
                 organisationName,
                 user.getUserType().name(),
+                authVersion,
                 sessionDurationMillis(user)
         );
 

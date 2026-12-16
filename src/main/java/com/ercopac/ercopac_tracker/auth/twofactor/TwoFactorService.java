@@ -105,8 +105,17 @@ public class TwoFactorService {
             Instant resendAvailableAt
     ) {}
 
+    /** The challenge's user, and the users.auth_version its password check was made against. */
+    public record VerifiedChallenge(AppUser user, long authVersion) {}
+
     @Transactional(noRollbackFor = TwoFactorException.class)
     public IssuedChallenge issue(AppUser user, String ipAddress, String userAgent) {
+        return issue(user, user.getAuthVersion(), ipAddress, userAgent);
+    }
+
+    /** authVersion: the session generation the password was checked against. */
+    @Transactional(noRollbackFor = TwoFactorException.class)
+    public IssuedChallenge issue(AppUser user, long authVersion, String ipAddress, String userAgent) {
         Instant now = Instant.now(clock);
 
         long recent = repository.countByUser_IdAndCreatedAtAfter(user.getId(), now.minus(Duration.ofHours(1)));
@@ -122,6 +131,7 @@ public class TwoFactorService {
 
         TwoFactorChallenge challenge = new TwoFactorChallenge();
         challenge.setUser(user);
+        challenge.setAuthVersion(authVersion);
         challenge.setChallengeHash(TwoFactorTokens.sha256(challengeId));
         challenge.setCodeHash(codeHash(challenge.getChallengeHash(), code));
         challenge.setExpiresAt(now.plus(codeTtl));
@@ -139,6 +149,15 @@ public class TwoFactorService {
     /** Checks the code and consumes the challenge; returns the user who may now receive a JWT. */
     @Transactional(noRollbackFor = TwoFactorException.class)
     public AppUser verify(String challengeId, String code) {
+        return verifyChallenge(challengeId, code).user();
+    }
+
+    /**
+     * Same as {@link #verify}, with the session generation recorded when the code was issued.
+     * Challenges created before that column existed count as generation 0.
+     */
+    @Transactional(noRollbackFor = TwoFactorException.class)
+    public VerifiedChallenge verifyChallenge(String challengeId, String code) {
         Instant now = Instant.now(clock);
         TwoFactorChallenge challenge = openChallenge(challengeId, now);
         String username = challenge.getUser().getEmail();
@@ -164,7 +183,12 @@ public class TwoFactorService {
 
         challenge.setConsumedAt(now);
         repository.save(challenge);
-        return challenge.getUser();
+        long authVersion = challenge.getAuthVersion() == null ? 0L : challenge.getAuthVersion();
+        if (authVersion != challenge.getUser().getAuthVersion()) {
+            // The password changed after this code was sent: it can never sign in
+            throw new TwoFactorException(Reason.INVALID_CHALLENGE);
+        }
+        return new VerifiedChallenge(challenge.getUser(), authVersion);
     }
 
     /** Replaces the code of an open challenge; the challenge id stays the same. */
