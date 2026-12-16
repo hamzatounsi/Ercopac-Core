@@ -117,6 +117,36 @@ class TwoFactorServiceTest {
     }
 
     @Test
+    void codeIssuedBeforeAPasswordChangeIsRefusedAndConsumed() {
+        IssuedChallenge issued = service.issue(user, null, null);
+        assertThat(stored.values().iterator().next().getAuthVersion()).isZero();
+        // The password is reset while the code is pending: the user's generation moves on
+        ReflectionTestUtils.setField(user, "authVersion", 1L);
+
+        assertReason(() -> service.verifyChallenge(issued.challengeId(), issued.code()), Reason.INVALID_CHALLENGE);
+        assertThat(stored.values().iterator().next().getConsumedAt()).isNotNull();
+    }
+
+    @Test
+    void verifiedChallengeReportsTheGenerationItWasIssuedFor() {
+        ReflectionTestUtils.setField(user, "authVersion", 4L);
+        IssuedChallenge issued = service.issue(user, 4L, null, null);
+
+        TwoFactorService.VerifiedChallenge verified = service.verifyChallenge(issued.challengeId(), issued.code());
+
+        assertThat(verified.user()).isSameAs(user);
+        assertThat(verified.authVersion()).isEqualTo(4L);
+    }
+
+    @Test
+    void challengeStoredBeforeTheColumnExistedCountsAsGenerationZero() {
+        IssuedChallenge issued = service.issue(user, null, null);
+        stored.values().iterator().next().setAuthVersion(null);
+
+        assertThat(service.verifyChallenge(issued.challengeId(), issued.code()).authVersion()).isZero();
+    }
+
+    @Test
     void codeIsSingleUse() {
         IssuedChallenge issued = service.issue(user, null, null);
         service.verify(issued.challengeId(), issued.code());

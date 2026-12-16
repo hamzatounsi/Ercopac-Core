@@ -12,9 +12,13 @@ import java.util.List;
 @Configuration
 public class CorsConfig {
 
+    /** Browser origins trusted by the API; the ticket WebSocket accepts the same list. */
+    public static final String ALLOWED_ORIGINS_PROPERTY =
+            "${app.cors.allowed-origins:http://localhost:4200,http://localhost:8080,https://projectumall.com,https://www.projectumall.com}";
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${app.cors.allowed-origins:http://localhost:4200,http://localhost:8080,https://projectumall.com,https://www.projectumall.com}")
+            @Value(ALLOWED_ORIGINS_PROPERTY)
             List<String> allowedOrigins) {
         CorsConfiguration config = new CorsConfiguration();
 

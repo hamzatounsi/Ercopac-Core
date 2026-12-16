@@ -1,5 +1,6 @@
 package com.ercopac.ercopac_tracker.ticketing.websocket;
 
+import com.ercopac.ercopac_tracker.auth.AccountCredentialService.UserSessionsRevokedEvent;
 import com.ercopac.ercopac_tracker.ticketing.dto.TicketDtos.MessageRequest;
 import com.ercopac.ercopac_tracker.ticketing.dto.TicketDtos.TicketMessageDto;
 import com.ercopac.ercopac_tracker.ticketing.service.TicketService;
@@ -7,6 +8,7 @@ import com.ercopac.ercopac_tracker.user.Role;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -19,15 +21,21 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class TicketWebSocketHandler extends TextWebSocketHandler {
 
+    /** Close reason used when the account's sessions were revoked; the client must not reconnect with that token. */
+    static final CloseStatus SESSION_REVOKED = new CloseStatus(4401, "Session no longer valid");
+
     private final TicketService ticketService;
     private final ObjectMapper objectMapper;
+    private final TicketWebSocketHandshakeInterceptor authentication;
     private final Map<Long, Set<WebSocketSession>> subscribers = new ConcurrentHashMap<>();
     // Open sessions per user, for Live chat messages
     private final Map<Long, Set<WebSocketSession>> userSessions = new ConcurrentHashMap<>();
 
-    public TicketWebSocketHandler(TicketService ticketService, ObjectMapper objectMapper) {
+    public TicketWebSocketHandler(TicketService ticketService, ObjectMapper objectMapper,
+                                  TicketWebSocketHandshakeInterceptor authentication) {
         this.ticketService = ticketService;
         this.objectMapper = objectMapper;
+        this.authentication = authentication;
     }
 
     @Override
@@ -46,6 +54,14 @@ public class TicketWebSocketHandler extends TextWebSocketHandler {
         String action = payload.path("action").asText();
         Long ticketId = payload.hasNonNull("ticketId") ? payload.get("ticketId").asLong() : null;
         Long userId = (Long) session.getAttributes().get("userId");
+
+        // The token may have been revoked (password change, deactivation) since the handshake
+        Object token = session.getAttributes().get(TicketWebSocketHandshakeInterceptor.TOKEN_ATTRIBUTE);
+        var user = authentication.currentUser(token instanceof String value ? value : null);
+        if (user == null || !user.getId().equals(userId)) {
+            closeQuietly(session, SESSION_REVOKED);
+            return;
+        }
 
         if (ticketId == null || userId == null || !ticketService.canAccess(ticketId, userId)) {
             session.close(CloseStatus.POLICY_VIOLATION.withReason("Ticket access denied"));
@@ -72,6 +88,27 @@ public class TicketWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         subscribers.values().forEach(sessions -> sessions.remove(session));
         userSessions.values().forEach(sessions -> sessions.remove(session));
+    }
+
+    /** Revoked sessions lose their open sockets right after the revoking transaction commits. */
+    @TransactionalEventListener(fallbackExecution = true)
+    public void onSessionsRevoked(UserSessionsRevokedEvent event) {
+        Set<WebSocketSession> sessions = userSessions.remove(event.userId());
+        if (sessions == null) {
+            return;
+        }
+        for (WebSocketSession session : sessions) {
+            closeQuietly(session, SESSION_REVOKED);
+        }
+    }
+
+    private void closeQuietly(WebSocketSession session, CloseStatus status) {
+        subscribers.values().forEach(sessions -> sessions.remove(session));
+        try {
+            session.close(status);
+        } catch (Exception ignored) {
+            // Already closed
+        }
     }
 
     public void sendToUser(Long userId, Object payload) {

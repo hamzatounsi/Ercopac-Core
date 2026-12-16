@@ -11,6 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
  * This project uses Hibernate schema update rather than Flyway.  Hibernate
  * does not revise an existing PostgreSQL CHECK constraint when a Java enum
  * grows, so role compatibility is handled explicitly and idempotently here.
+ *
+ * Role columns are compared as text ({@code cast(... as varchar)}): PostgreSQL
+ * stores them as varchar (the cast changes nothing there), while Hibernate 6
+ * creates them as a native ENUM on H2 (tests), where comparing with a value
+ * outside the Java enum, such as the database-only PMO role, is an error.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -49,7 +54,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
                     """);
             Integer unsupportedLegacyRoles = jdbcTemplate.queryForObject("""
                     select count(*) from public.users
-                    where role is not null and role not in (
+                    where role is not null and cast(role as varchar) not in (
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE', 'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
                         'H24', 'H24_LEAD', 'PMO'
@@ -124,7 +129,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
         Integer unsupportedRoles = jdbcTemplate.queryForObject("""
                 select count(*) from public.user_roles
                 where role is not null
-                  and role not in (
+                  and cast(role as varchar) not in (
                     'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                     'DEPARTMENT_MANAGER', 'EMPLOYEE',
                     'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
@@ -138,7 +143,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
         jdbcTemplate.execute("alter table public.user_roles drop constraint if exists user_roles_role_check");
         jdbcTemplate.execute("""
                 alter table public.user_roles add constraint user_roles_role_check check (
-                    role in (
+                    cast(role as varchar) in (
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE',
                         'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
@@ -149,7 +154,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
 
         jdbcTemplate.execute("""
                 alter table public.role_permissions add constraint role_permissions_role_check check (
-                    role in (
+                    cast(role as varchar) in (
                         'PLATFORM_OWNER', 'ORG_ADMIN', 'PROJECT_MANAGER', 'PROJECT_MANAGER_LEAD', 'MANAGER',
                         'DEPARTMENT_MANAGER', 'EMPLOYEE',
                         'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
@@ -161,7 +166,7 @@ public class RoleDatabaseCompatibilityMigration implements CommandLineRunner {
         jdbcTemplate.execute("""
                 alter table public.admin_licence_assignments
                 add constraint admin_licence_assignments_licence_type_check check (
-                    licence_type in (
+                    cast(licence_type as varchar) in (
                         'ORG_ADMIN', 'PROJECT_MANAGER', 'DEPARTMENT_MANAGER',
                         'EMPLOYEE', 'SALES_MANAGER_LEAD', 'SALES_MANAGER', 'SYSTEM_ENGINEER', 'CLIENT',
                         'PMO'
