@@ -154,7 +154,9 @@ public class SecurityConfig {
                                 "/api/resource-config/**",
                                 "/api/finance/**",
                                 "/api/risks/**",
-                                "/api/ai/**")
+                                "/api/ai/**",
+                                // 4D Planning switch (the module's project endpoints sit under /api/projects/**)
+                                "/api/four-d/**")
                         .hasAnyAuthority(MANAGER_ROLES)
 
                         .requestMatchers("/api/employee/**")

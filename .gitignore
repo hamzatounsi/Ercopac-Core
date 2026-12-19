@@ -40,3 +40,12 @@ build/
 .env
 .env.*
 !.env.example
+
+# 4D Planning: uploaded client CAD files and generated model binaries are never committed
+uploads/cad-models/
+*.stp
+*.STP
+*.step
+*.STEP
+*.glb
+*.GLB
