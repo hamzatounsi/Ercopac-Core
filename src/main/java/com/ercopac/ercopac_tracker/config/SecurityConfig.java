@@ -44,7 +44,7 @@ public class SecurityConfig {
             "PLATFORM_OWNER", "ROLE_PLATFORM_OWNER",
             "PROJECT_MANAGER", "ROLE_PROJECT_MANAGER",
             "PROJECT_MANAGER_LEAD", "ROLE_PROJECT_MANAGER_LEAD",
-            "DEPARTMENT_MANAGER", "ROLE_DEPARTMENT_MANAGER"
+            "DEPARTMENT_MANAGER", "ROLE_DEPARTMENT_MANAGER","PMO", "ROLE_PMO"
     };
 
     private static final String[] EMPLOYEE_ROLES = { "EMPLOYEE", "ROLE_EMPLOYEE" };
@@ -60,7 +60,7 @@ public class SecurityConfig {
             "SALES_MANAGER", "ROLE_SALES_MANAGER",
             "SYSTEM_ENGINEER", "ROLE_SYSTEM_ENGINEER",
             "H24", "ROLE_H24",
-            "H24_LEAD", "ROLE_H24_LEAD"
+            "H24_LEAD", "ROLE_H24_LEAD","PMO", "ROLE_PMO"
     };
 
     private static final String[] COMPANY_DASHBOARD_ROLES = { "MANAGER", "ROLE_MANAGER" };
@@ -73,7 +73,7 @@ public class SecurityConfig {
             "SALES_MANAGER", "ROLE_SALES_MANAGER",
             "SYSTEM_ENGINEER", "ROLE_SYSTEM_ENGINEER",
             "MANAGER", "ROLE_MANAGER",
-            "ORG_ADMIN", "ROLE_ORG_ADMIN"
+            "ORG_ADMIN", "ROLE_ORG_ADMIN",
     };
 
     // 👈 NOUVEAU : Tableau des rôles autorisés pour le module Ticketing
@@ -159,7 +159,8 @@ public class SecurityConfig {
 
                         .requestMatchers("/api/employee/**")
                         .hasAnyAuthority(EMPLOYEE_ROLES)
-
+                        .requestMatchers("/api/pmo/**")
+                        .hasAnyAuthority(MANAGER_ROLES)  // PMO inclus
                         // Own account settings (language, theme): any signed-in user, scoped to the token's user id
                         .requestMatchers("/api/users/me/**")
                         .authenticated()

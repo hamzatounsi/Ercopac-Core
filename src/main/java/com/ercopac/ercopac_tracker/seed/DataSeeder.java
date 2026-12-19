@@ -87,7 +87,7 @@ public class DataSeeder implements CommandLineRunner {
         // 3. USERS (Linked to Departments)
         // =========================================================
         AppUser platformOwner = seedUser("hamza@projectum.com", "Hamza Tounsi", defaultPassword, Role.PLATFORM_OWNER, null, "Executive", null, null);
-        AppUser orgAdmin = seedUser("admin@pharmastore.com", "Organisation Admin", defaultPassword, Role.ORG_ADMIN, org, "Administration", null, null);
+        AppUser orgAdmin = seedUser("mayssajelliti18@gmail.com", "Organisation Admin", defaultPassword, Role.ORG_ADMIN, org, "Administration", null, null);
         
         // ✅ Link GM to Design Department
         AppUser gm = seedUser("gm@pharmastore.com", "Michael Weber", defaultPassword, Role.PROJECT_MANAGER, org, "Management", deptDesign, projectManagerType);
@@ -97,7 +97,8 @@ public class DataSeeder implements CommandLineRunner {
         
         AppUser employee1 = seedUser("employee3@pharmastore.com", "John Developer", defaultPassword, Role.EMPLOYEE, org, "Engineering", deptEng, engineeringType);
         AppUser employee2 = seedUser("employee2@pharmastore.com", "Emma Planner", defaultPassword, Role.EMPLOYEE, org, "Design", deptDesign, projectManagerType);
-
+        AppUser pmo = seedUser("pmo@pharmastore.com", "Priya PMO Analyst",
+                defaultPassword, Role.PMO, org, "Management", deptDesign, projectManagerType);
         seedGeneralManagerPermissions(org);
 
         // =========================================================

@@ -97,26 +97,27 @@ public class ProjectTaskService {
 
         Integer oldPercent = task.getPercentComplete() != null ? task.getPercentComplete() : 0;
 
-        task.setName(request.getName());
-        task.setDescription(request.getDescription());
-        task.setTaskType(request.getTaskType());
-        task.setBaselineStart(request.getBaselineStart());
-        task.setBaselineEnd(request.getBaselineEnd());
-        task.setPlannedStart(request.getPlannedStart());
-        task.setPlannedEnd(request.getPlannedEnd());
-        task.setActualStart(request.getActualStart());
-        task.setActualEnd(request.getActualEnd());
-        task.setPercentComplete(request.getPercentComplete());
-        task.setAllocationPercent(request.getAllocationPercent());
-        task.setPriority(request.getPriority());
-        task.setWbsCode(request.getWbsCode());
-        task.setActive(request.getActive());
-        task.setDisplayOrder(request.getDisplayOrder());
-        task.setOutlineLevel(request.getOutlineLevel());
-        task.setCustomerMilestone(request.getCustomerMilestone());
-        task.setScheduleMode(request.getScheduleMode());
-        task.setStatus(request.getStatus());
-        task.setColor(request.getColor());
+     // ✅ Only update fields that are actually provided in the request
+        if (request.getName() != null) task.setName(request.getName());
+        if (request.getDescription() != null) task.setDescription(request.getDescription());
+        if (request.getTaskType() != null) task.setTaskType(request.getTaskType());
+        if (request.getBaselineStart() != null) task.setBaselineStart(request.getBaselineStart());
+        if (request.getBaselineEnd() != null) task.setBaselineEnd(request.getBaselineEnd());
+        if (request.getPlannedStart() != null) task.setPlannedStart(request.getPlannedStart());
+        if (request.getPlannedEnd() != null) task.setPlannedEnd(request.getPlannedEnd());
+        if (request.getActualStart() != null) task.setActualStart(request.getActualStart());
+        if (request.getActualEnd() != null) task.setActualEnd(request.getActualEnd());
+        if (request.getPercentComplete() != null) task.setPercentComplete(request.getPercentComplete());
+        if (request.getAllocationPercent() != null) task.setAllocationPercent(request.getAllocationPercent());
+        if (request.getPriority() != null) task.setPriority(request.getPriority());
+        if (request.getWbsCode() != null) task.setWbsCode(request.getWbsCode());
+        if (request.getActive() != null) task.setActive(request.getActive());
+        if (request.getDisplayOrder() != null) task.setDisplayOrder(request.getDisplayOrder());
+        if (request.getOutlineLevel() != null) task.setOutlineLevel(request.getOutlineLevel());
+        if (request.getCustomerMilestone() != null) task.setCustomerMilestone(request.getCustomerMilestone());
+        if (request.getScheduleMode() != null) task.setScheduleMode(request.getScheduleMode());
+        if (request.getStatus() != null) task.setStatus(request.getStatus());
+        if (request.getColor() != null) task.setColor(request.getColor());
         applyMilestoneType(task, request.getMilestoneTypeId(), project);
 
         // parentId set directly from request

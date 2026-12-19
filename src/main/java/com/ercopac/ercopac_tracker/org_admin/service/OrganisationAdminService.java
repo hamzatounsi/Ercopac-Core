@@ -59,7 +59,8 @@ public class OrganisationAdminService {
             Role.SYSTEM_ENGINEER,
             Role.CLIENT,
             Role.H24,
-            Role.H24_LEAD
+            Role.H24_LEAD,
+            Role.PMO 
     );
 
     private static final String CLIENT_IS_CUSTOMER_USER =
@@ -903,7 +904,7 @@ public class OrganisationAdminService {
             case PLATFORM_OWNER -> 0;
             case SALES_MANAGER_LEAD, SALES_MANAGER, SYSTEM_ENGINEER -> organisation.getSalesManagerLicenceLimit();
             case CLIENT -> organisation.getClientLicenceLimit();
-            case H24, H24_LEAD -> Integer.MAX_VALUE; // 👈 AJOUT
+            case H24, H24_LEAD, PMO -> Integer.MAX_VALUE; // 👈 AJOUT
         };
         // ... (le reste de la méthode reste inchangé)
 
@@ -1129,7 +1130,8 @@ public class OrganisationAdminService {
             case SYSTEM_ENGINEER -> "System Engineer";
             case CLIENT -> "Client";
             case H24 -> "Agent H24";        // 👈 AJOUT
-            case H24_LEAD -> "Lead H24";    // 👈 AJOUT
+            case H24_LEAD -> "Lead H24"; 
+            case PMO -> "PMO";  // 👈 AJOUT
         };
     }
     private String roleDescription(Role role) {
@@ -1147,6 +1149,7 @@ public class OrganisationAdminService {
             case CLIENT -> "Submits and follows support tickets for their organisation.";
             case H24 -> "Handles 24/7 support tickets and operational tasks.";        // 👈 AJOUT
             case H24_LEAD -> "Supervises H24 agents and manages escalated tickets.";  // 👈 AJOUT
+            case PMO -> "Portfolio Management Office: read-only visibility across all projects, finance, and risks.";  // ← AJOUT
         };
     }
 

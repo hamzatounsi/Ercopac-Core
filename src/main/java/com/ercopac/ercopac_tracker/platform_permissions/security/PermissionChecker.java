@@ -45,7 +45,14 @@ public class PermissionChecker {
         if (module == PermissionModule.TASKS && user.hasRole(Role.MANAGER)) {
             return true;
         }
-        
+     // PMO = portfolio viewer : lecture des modules agrégés, sans dépendre d'un seed en base.
+        if (user.hasRole(Role.PMO) && (
+                module == PermissionModule.PROJECTS || module == PermissionModule.PLANNING ||
+                module == PermissionModule.TASKS    || module == PermissionModule.FINANCE  ||
+                module == PermissionModule.FORECAST || module == PermissionModule.RISKS    ||
+                module == PermissionModule.CHANGE_REQUESTS || module == PermissionModule.ACTIONS)) {
+            return true;
+        }
         return user.getRoles().stream().map(this::effectiveRole).distinct().anyMatch(role ->
                 permissionRepository.findByOrganisation_IdAndRoleAndModule(
                         user.getOrganisation().getId(), role, module)
