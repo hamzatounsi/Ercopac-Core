@@ -224,6 +224,12 @@ public class CrmService {
     // ==========================================
     // HELPERS & SECURITY
     // ==========================================
+    /** The organisation the current user may work in for this request (same rules as every CRM endpoint). */
+    @Transactional(readOnly = true)
+    public Long accessibleOrganisationId(Long requestedOrganisationId) {
+        return tenant(requestedOrganisationId);
+    }
+
     private Long tenant(Long requestedOrganisationId) {
         if (security.isPlatformUser()) {
             if (requestedOrganisationId == null) throw badRequest("An organisation is required.");
@@ -400,6 +406,7 @@ public class CrmService {
         entity.setCountry(blank(dto.country()));
         entity.setCity(blank(dto.city()));
         entity.setAddress(blank(dto.address()));
+        entity.setPostalCode(blank(dto.postalCode()));
         entity.setPhone(blank(dto.phone()));
         entity.setWebsite(blank(dto.website()));
         entity.setEmployees(blank(dto.employees()));
@@ -422,7 +429,7 @@ public class CrmService {
                 entity.getAddress(), entity.getPhone(), entity.getWebsite(), entity.getEmployees(), entity.getAnnualRevenue(),
                 entity.getCurrency(), entity.getOwner() == null ? null : entity.getOwner().getId(),
                 entity.getOwner() == null ? null : entity.getOwner().getFullName(), entity.getNotes(), leads, opportunities,
-                pipeline, entity.getCreatedAt(), entity.getUpdatedAt());
+                pipeline, entity.getCreatedAt(), entity.getUpdatedAt(), entity.getPostalCode());
     }
 
     private void syncLegacyAccountNames(Long organisationId, CrmAccount entity) {
