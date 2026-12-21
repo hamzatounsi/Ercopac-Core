@@ -1,6 +1,8 @@
 package com.ercopac.ercopac_tracker.tasks.dto;
  
 import java.time.LocalDate;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
  
 public class UpdateProjectTaskRequest {
  
@@ -33,7 +35,16 @@ public class UpdateProjectTaskRequest {
     private String predecessors;    // import only: comma-separated predecessor WBS codes
     public Long getParentId() { return parentId; }
     public void setParentId(Long parentId) { this.parentId = parentId; }
-    
+    private Long calendarId;
+    private boolean calendarIdPresent;
+    @JsonIgnore
+    public boolean isCalendarIdPresent() { return calendarIdPresent; }
+    public Long getCalendarId() { return calendarId; }
+    public void setCalendarId(Long calendarId) {
+        this.calendarId = calendarId;
+        this.calendarIdPresent = true;   // Jackson appelle ce setter même si la valeur est null
+    }
+  
 
     // ✅ ADD THESE TWO METHODS:
     public Long getMilestoneTypeId() { return milestoneTypeId; }

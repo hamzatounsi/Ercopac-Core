@@ -1,5 +1,6 @@
 package com.ercopac.ercopac_tracker.tasks.service;
 
+import com.ercopac.ercopac_tracker.planning.service.ProjectWorkingDayService;
 import com.ercopac.ercopac_tracker.tasks.domain.ProjectTask;
 import com.ercopac.ercopac_tracker.tasks.domain.TaskDependency;
 import com.ercopac.ercopac_tracker.tasks.repository.ProjectTaskRepository;
@@ -32,17 +33,33 @@ public class TaskSchedulingService {
 
     // @Lazy breaks the circular dependency with ProjectTaskService
     private final ProjectTaskService projectTaskService;
+    private final com.ercopac.ercopac_tracker.planning.service.ProjectWorkingDayService workingDayService;
 
-    public TaskSchedulingService(
-            ProjectTaskRepository taskRepository,
-            TaskDependencyRepository dependencyRepository,
-            @Lazy ProjectTaskService projectTaskService
-    ) {
-        this.taskRepository = taskRepository;
-        this.dependencyRepository = dependencyRepository;
-        this.projectTaskService = projectTaskService;
-    }
 
+
+
+public TaskSchedulingService(
+        ProjectTaskRepository taskRepository,
+        TaskDependencyRepository dependencyRepository,
+        @Lazy ProjectTaskService projectTaskService,
+        ProjectWorkingDayService workingDayService
+) {
+    this.taskRepository = taskRepository;
+    this.dependencyRepository = dependencyRepository;
+    this.projectTaskService = projectTaskService;
+    this.workingDayService = workingDayService;
+}
+
+/** Counts working days with the successor's own calendar (project default if none). */
+private LocalDate addDays(ProjectTask task, LocalDate date, int days) {
+    return workingDayService.addWorkingDays(task.getProjectId(), task.getOrganisationId(),
+            task.getCalendarId(), date, days);
+}
+
+private int spanDays(ProjectTask task, LocalDate start, LocalDate end) {
+    return workingDayService.workingDuration(task.getProjectId(), task.getOrganisationId(),
+            task.getCalendarId(), start, end);
+}
     /**
      * Starting from the given task, cascade date changes to all successors
      * using a topological BFS. Respects FS, SS, FF, SF dependency types
@@ -130,69 +147,43 @@ public class TaskSchedulingService {
         String type = dep.getDependencyType() == null ? "FS" : dep.getDependencyType().toUpperCase();
         int lag = dep.getLagDays() == null ? 0 : dep.getLagDays();
 
-        // Use baseline dates as source of truth (what the UI actually shows/edits),
-        // not plannedStart/plannedEnd, which can silently diverge from baseline.
-        LocalDate newSuccStart = succ.getBaselineStart() != null ? succ.getBaselineStart() : succ.getPlannedStart();
-        LocalDate newSuccEnd   = succ.getBaselineEnd() != null ? succ.getBaselineEnd() : succ.getPlannedEnd();
+        LocalDate currentStart = succ.getBaselineStart() != null ? succ.getBaselineStart() : succ.getPlannedStart();
+        LocalDate currentEnd   = succ.getBaselineEnd() != null ? succ.getBaselineEnd() : succ.getPlannedEnd();
 
-        int duration = succ.getDurationDays() != null ? Math.max(1, succ.getDurationDays()) : 1;
         boolean isMilestone = "MILESTONE".equalsIgnoreCase(succ.getTaskType());
-        if (isMilestone) duration = 0;
+        int duration = isMilestone ? 0 : (succ.getDurationDays() != null ? Math.max(1, succ.getDurationDays()) : 1);
 
         LocalDate requiredStart = null;
-        LocalDate requiredEnd   = null;
-
+        LocalDate requiredEnd = null;
         switch (type) {
-            case "FS": requiredStart = predEnd.plusDays(1 + lag); break;
-            case "SS": requiredStart = predStart.plusDays(lag); break;
-            case "FF": requiredEnd = predEnd.plusDays(lag); break;
-            case "SF": requiredEnd = predStart.plusDays(lag); break;
-            default:   requiredStart = predEnd.plusDays(1 + lag);
+            case "SS": requiredStart = addDays(succ, predStart, lag); break;
+            case "FF": requiredEnd = addDays(succ, predEnd, lag); break;
+            case "SF": requiredEnd = addDays(succ, predStart, lag); break;
+            default:   requiredStart = addDays(succ, predEnd, 1 + lag); // FS
         }
 
-        LocalDate computedStart = newSuccStart;
-        LocalDate computedEnd   = newSuccEnd;
-
+        LocalDate computedStart = currentStart;
+        LocalDate computedEnd = currentEnd;
         if (requiredStart != null) {
             computedStart = requiredStart;
-            computedEnd = isMilestone ? computedStart : computedStart.plusDays(duration - 1);
+            computedEnd = isMilestone ? computedStart : addDays(succ, computedStart, duration - 1);
         } else if (requiredEnd != null) {
             computedEnd = requiredEnd;
-            computedStart = isMilestone ? computedEnd : computedEnd.minusDays(duration - 1);
+            computedStart = isMilestone ? computedEnd : addDays(succ, computedEnd, -(duration - 1));
         }
 
-        boolean changed = !Objects.equals(computedStart, newSuccStart)
-                || !Objects.equals(computedEnd, newSuccEnd);
-
+        boolean changed = !Objects.equals(computedStart, currentStart) || !Objects.equals(computedEnd, currentEnd);
         if (changed) {
-            // Write to BOTH baseline and planned so the UI (which reads baseline) updates
             succ.setBaselineStart(computedStart);
             succ.setBaselineEnd(computedEnd);
             succ.setPlannedStart(computedStart);
             succ.setPlannedEnd(computedEnd);
-            if (!isMilestone && computedStart != null && computedEnd != null) {
-                long days = computedStart.until(computedEnd, java.time.temporal.ChronoUnit.DAYS) + 1;
-                succ.setDurationDays((int) Math.max(1, days));
-            }
+            // The cascade keeps the task's duration; it only slides the dates.
+            if (!isMilestone && succ.getDurationDays() == null) succ.setDurationDays(duration);
         }
-
         return changed;
     }
 
-    /**
-     * Apply a single dependency constraint to ACTUAL dates and return true
-     * if the successor's actual dates changed.
-     *
-     * This cascade is independent from the baseline/planned one above and
-     * uses the PREDECESSOR's actual dates as the source of truth. It only
-     * runs when the predecessor has real actual progress recorded — if the
-     * predecessor hasn't actually started/finished, there is nothing real
-     * yet to cascade onto the successor.
-     *
-     * FIX: same bidirectional slide as the baseline/planned cascade — the
-     * successor's actual dates follow the predecessor's actual dates in
-     * both directions (earlier or later), not just pushed forward.
-     */
     private boolean applyActualDependency(ProjectTask pred, ProjectTask succ, TaskDependency dep) {
         if (pred.getActualStart() == null && pred.getActualEnd() == null) return false;
 
@@ -200,66 +191,45 @@ public class TaskSchedulingService {
         int lag = dep.getLagDays() == null ? 0 : dep.getLagDays();
 
         LocalDate predActualStart = pred.getActualStart();
-        LocalDate predActualEnd   = pred.getActualEnd() != null ? pred.getActualEnd() : pred.getActualStart();
-
-        LocalDate newSuccActualStart = succ.getActualStart();
-        LocalDate newSuccActualEnd   = succ.getActualEnd();
+        LocalDate predActualEnd = pred.getActualEnd() != null ? pred.getActualEnd() : pred.getActualStart();
+        LocalDate currentStart = succ.getActualStart();
+        LocalDate currentEnd = succ.getActualEnd();
 
         boolean isMilestone = "MILESTONE".equalsIgnoreCase(succ.getTaskType());
-
-        // Duration for the successor's actual span: prefer its own existing
-        // actual span if both dates are already set, otherwise fall back to
-        // the task's planned durationDays.
         int duration;
-        if (!isMilestone && newSuccActualStart != null && newSuccActualEnd != null) {
-            long days = newSuccActualStart.until(newSuccActualEnd, java.time.temporal.ChronoUnit.DAYS) + 1;
-            duration = (int) Math.max(1, days);
+        if (isMilestone) {
+            duration = 0;
+        } else if (currentStart != null && currentEnd != null) {
+            duration = spanDays(succ, currentStart, currentEnd);
         } else {
             duration = succ.getDurationDays() != null ? Math.max(1, succ.getDurationDays()) : 1;
         }
-        if (isMilestone) duration = 0;
 
         LocalDate requiredStart = null;
-        LocalDate requiredEnd   = null;
-
+        LocalDate requiredEnd = null;
         switch (type) {
-            case "FS":
-                if (predActualEnd != null) requiredStart = predActualEnd.plusDays(1 + lag);
-                break;
-            case "SS":
-                if (predActualStart != null) requiredStart = predActualStart.plusDays(lag);
-                break;
-            case "FF":
-                if (predActualEnd != null) requiredEnd = predActualEnd.plusDays(lag);
-                break;
-            case "SF":
-                if (predActualStart != null) requiredEnd = predActualStart.plusDays(lag);
-                break;
-            default:
-                if (predActualEnd != null) requiredStart = predActualEnd.plusDays(1 + lag);
+            case "SS": if (predActualStart != null) requiredStart = addDays(succ, predActualStart, lag); break;
+            case "FF": if (predActualEnd != null) requiredEnd = addDays(succ, predActualEnd, lag); break;
+            case "SF": if (predActualStart != null) requiredEnd = addDays(succ, predActualStart, lag); break;
+            default:   if (predActualEnd != null) requiredStart = addDays(succ, predActualEnd, 1 + lag); // FS
         }
-
         if (requiredStart == null && requiredEnd == null) return false;
 
-        LocalDate computedStart = newSuccActualStart;
-        LocalDate computedEnd   = newSuccActualEnd;
-
+        LocalDate computedStart = currentStart;
+        LocalDate computedEnd = currentEnd;
         if (requiredStart != null) {
             computedStart = requiredStart;
-            computedEnd = isMilestone ? computedStart : computedStart.plusDays(duration - 1);
-        } else if (requiredEnd != null) {
+            computedEnd = isMilestone ? computedStart : addDays(succ, computedStart, duration - 1);
+        } else {
             computedEnd = requiredEnd;
-            computedStart = isMilestone ? computedEnd : computedEnd.minusDays(duration - 1);
+            computedStart = isMilestone ? computedEnd : addDays(succ, computedEnd, -(duration - 1));
         }
 
-        boolean changed = !Objects.equals(computedStart, newSuccActualStart)
-                || !Objects.equals(computedEnd, newSuccActualEnd);
-
+        boolean changed = !Objects.equals(computedStart, currentStart) || !Objects.equals(computedEnd, currentEnd);
         if (changed) {
             succ.setActualStart(computedStart);
             succ.setActualEnd(computedEnd);
         }
-
         return changed;
     }
 }

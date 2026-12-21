@@ -74,9 +74,7 @@ public class ProjectCalendarService {
         calendar.setIsDefault(Boolean.TRUE.equals(request.getIsDefault()) || Boolean.TRUE.equals(calendar.getIsDefault()));
 
         ProjectCalendar saved = calendarRepository.save(calendar);
-        if (Boolean.TRUE.equals(saved.getIsDefault())) {
-            recalculateScheduleDurations(projectId, organisationId);
-        }
+        recalculateScheduleDurations(projectId, organisationId);
         return toDto(saved);
     }
 
@@ -103,28 +101,35 @@ public class ProjectCalendarService {
         calendar.setIsDefault(Boolean.TRUE.equals(request.getIsDefault()) || Boolean.TRUE.equals(calendar.getIsDefault()));
 
         ProjectCalendar saved = calendarRepository.save(calendar);
-        if (Boolean.TRUE.equals(saved.getIsDefault())) {
-            recalculateScheduleDurations(projectId, organisationId);
-        }
+        recalculateScheduleDurations(projectId, organisationId);
         return toDto(saved);
     }
 
     @Transactional
     public void deleteCalendar(Long projectId, Long calendarId) {
         Long organisationId = securityUtils.getCurrentOrganisationId();
+        getProject(projectId, organisationId);
 
         ProjectCalendar calendar = calendarRepository.findByIdAndOrganisationId(calendarId, organisationId)
                 .orElseThrow(() -> new EntityNotFoundException("Calendar not found"));
-
         if (!Objects.equals(calendar.getProjectId(), projectId)) {
             throw new EntityNotFoundException("Calendar not found for this project");
         }
-
         if (Boolean.TRUE.equals(calendar.getIsDefault())) {
             throw new IllegalStateException("The active project calendar cannot be deleted. Apply another calendar first.");
         }
 
+        List<ProjectTask> using = taskRepository
+                .findByProjectIdAndOrganisationIdOrderByDisplayOrderAscIdAsc(projectId, organisationId)
+                .stream()
+                .filter(task -> Objects.equals(task.getCalendarId(), calendarId))
+                .toList();
+        using.forEach(task -> task.setCalendarId(null));
+        taskRepository.saveAll(using);
+        taskRepository.flush();
+
         calendarRepository.delete(calendar);
+        if (!using.isEmpty()) recalculateScheduleDurations(projectId, organisationId);
     }
 
     @Transactional
@@ -184,7 +189,8 @@ public class ProjectCalendarService {
                 java.time.LocalDate end = task.getBaselineEnd() != null ? task.getBaselineEnd()
                         : task.getPlannedEnd() != null ? task.getPlannedEnd() : task.getActualEnd();
                 if (start != null && end != null) {
-                    task.setDurationDays(workingDayService.workingDuration(projectId, organisationId, start, end));
+                	task.setDurationDays(workingDayService.workingDuration(
+                	        projectId, organisationId, task.getCalendarId(), start, end));
                 }
             }
         }

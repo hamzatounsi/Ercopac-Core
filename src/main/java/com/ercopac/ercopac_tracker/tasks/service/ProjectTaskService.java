@@ -55,6 +55,9 @@ public class ProjectTaskService {
     private ProjectProgressService projectProgressService;
     @Autowired
     private ProjectWorkingDayService workingDayService;
+    @Autowired
+    private com.ercopac.ercopac_tracker.planning.repository.ProjectCalendarRepository calendarRepository;
+    
     private final SecurityUtils securityUtils;
     public ProjectTaskService(
             ProjectTaskRepository projectTaskRepository,
@@ -118,6 +121,7 @@ public class ProjectTaskService {
         if (request.getScheduleMode() != null) task.setScheduleMode(request.getScheduleMode());
         if (request.getStatus() != null) task.setStatus(request.getStatus());
         if (request.getColor() != null) task.setColor(request.getColor());
+        
         applyMilestoneType(task, request.getMilestoneTypeId(), project);
 
         // parentId set directly from request
@@ -134,6 +138,7 @@ public class ProjectTaskService {
             task.setResourceTypeCode(null);
             task.setDepartment(null);
             task.setDepartmentCode(null);
+            task.setCalendarId(null);
             taskResourceAssignmentRepository.deleteByProjectIdAndTaskId(projectId, taskId);
         } else {
         // Assigned user — sync department from user
@@ -178,7 +183,7 @@ public class ProjectTaskService {
                 task.setDepartmentCode(request.getDepartmentCode());
             }
         }
-
+        if (request.isCalendarIdPresent()) applyCalendar(task, request.getCalendarId(), project);
         }
 
         resolveDatesAndDuration(task, request, oldTask);
@@ -214,7 +219,26 @@ public class ProjectTaskService {
 
         return mapToResponse(finalTask);
     }
-
+    
+    private void applyCalendar(ProjectTask task, Long calendarId, Project project) {
+        if (calendarId == null) {
+            task.setCalendarId(null);
+            return;
+        }
+        boolean valid = calendarRepository
+                .findByIdAndOrganisationId(calendarId, project.getOrganisation().getId())
+                .filter(calendar -> project.getId().equals(calendar.getProjectId()))
+                .isPresent();
+        if (!valid) throw new IllegalArgumentException("The selected calendar does not belong to this project.");
+        task.setCalendarId(calendarId);
+        // 2. Règle métier : seuls les ACTIVITY peuvent avoir un calendrier propre
+        String type = task.getTaskType() == null ? "ACTIVITY" : task.getTaskType().toUpperCase();
+        if ("MILESTONE".equals(type) || "SUMMARY".equals(type)) {
+            task.setCalendarId(null);
+        } else {
+            task.setCalendarId(calendarId);  // ✅ utilise le paramètre, pas "request"
+        }
+    }
     public ProjectScheduleTaskResponse updateTask(Long taskId, UpdateProjectTaskRequest request) {
         ProjectTask task = projectTaskRepository.findById(taskId)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found: " + taskId));
@@ -877,128 +901,165 @@ public class ProjectTaskService {
     //   - If the user changed Duration        → recompute actualEnd = actualStart + duration.
     //   - If the user changed Actual Start/End → recompute durationDays = span(actualStart, actualEnd).
     // We detect "which one the user actually changed" by comparing against
-    // oldTask (the entity snapshot taken before any request values were applied),
-    // not against `task`'s current values (which have already been overwritten
-    // with the request's values earlier in updateTask()).
-    private void resolveDatesAndDuration(ProjectTask task, UpdateProjectTaskRequest req, ProjectTask oldTask) {
-        String type = (task.getTaskType() != null ? task.getTaskType() : "ACTIVITY").toUpperCase();
 
-        if ("MILESTONE".equals(type)) {
-            task.setDurationDays(0);
-            if (task.getPlannedStart() != null)  task.setPlannedEnd(task.getPlannedStart());
-            if (task.getBaselineStart() != null) task.setBaselineEnd(task.getBaselineStart());
-            if (task.getActualStart() != null)   task.setActualEnd(task.getActualStart());
-            return;
-        }
+private void resolveDatesAndDuration(ProjectTask task, UpdateProjectTaskRequest req, ProjectTask oldTask) {
 
-        if ("SUMMARY".equals(type)) return;
+    String type = (task.getTaskType() != null ? task.getTaskType() : "ACTIVITY").toUpperCase();
 
-        LocalDate plannedStart    = task.getPlannedStart();
-        LocalDate baselineStart   = task.getBaselineStart();
-        Integer previousDuration  = oldTask.getDurationDays();
-        Integer requestedDuration = req.getDurationDays();
+    if ("MILESTONE".equals(type)) {
+        task.setDurationDays(0);
+        if (task.getPlannedStart() != null) task.setPlannedEnd(task.getPlannedStart());
+        if (task.getBaselineStart() != null) task.setBaselineEnd(task.getBaselineStart());
+        if (task.getActualStart() != null) task.setActualEnd(task.getActualStart());
+        return;
+    }
 
-        LocalDate previousActualStart = oldTask.getActualStart();
-        LocalDate previousActualEnd   = oldTask.getActualEnd();
-        LocalDate newActualStart = task.getActualStart(); // already overwritten with request value
-        LocalDate newActualEnd   = task.getActualEnd();   // already overwritten with request value
+    if ("SUMMARY".equals(type)) return;
 
-        boolean durationChanged = requestedDuration != null && requestedDuration > 0
-                && (previousDuration == null || !previousDuration.equals(requestedDuration));
+    LocalDate plannedStart = task.getPlannedStart();
+    LocalDate baselineStart = task.getBaselineStart();
 
-        boolean actualStartChanged = !Objects.equals(previousActualStart, newActualStart);
-        boolean actualEndChanged   = !Objects.equals(previousActualEnd, newActualEnd);
+    Integer previousDuration = oldTask.getDurationDays();
+    Integer requestedDuration = req.getDurationDays();
 
-        boolean baselineStartChanged = !Objects.equals(oldTask.getBaselineStart(), task.getBaselineStart());
-        boolean baselineEndChanged = !Objects.equals(oldTask.getBaselineEnd(), task.getBaselineEnd());
-        boolean plannedStartChanged = !Objects.equals(oldTask.getPlannedStart(), task.getPlannedStart());
-        boolean plannedEndChanged = !Objects.equals(oldTask.getPlannedEnd(), task.getPlannedEnd());
+    LocalDate previousActualStart = oldTask.getActualStart();
+    LocalDate previousActualEnd = oldTask.getActualEnd();
 
-        int duration = requestedDuration != null && requestedDuration > 0
-                ? requestedDuration
-                : previousDuration == null && task.getBaselineStart() != null && task.getBaselineEnd() != null
-                    ? workingDuration(task, task.getBaselineStart(), task.getBaselineEnd())
-                    : Math.max(1, previousDuration == null ? 1 : previousDuration);
+    LocalDate newActualStart = task.getActualStart();
+    LocalDate newActualEnd = task.getActualEnd();
 
-        // Start edits retain duration. End edits retain start and recalculate
-        // duration. Both rules use the selected project's working days.
-        if (baselineStartChanged || plannedStartChanged) {
-            LocalDate start = task.getBaselineStart() != null ? task.getBaselineStart() : task.getPlannedStart();
+    boolean durationChanged = requestedDuration != null && requestedDuration > 0
+            && (previousDuration == null || !previousDuration.equals(requestedDuration));
+
+    boolean actualStartChanged = !Objects.equals(previousActualStart, newActualStart);
+    boolean actualEndChanged = !Objects.equals(previousActualEnd, newActualEnd);
+
+    boolean baselineStartChanged = !Objects.equals(oldTask.getBaselineStart(), task.getBaselineStart());
+    boolean baselineEndChanged = !Objects.equals(oldTask.getBaselineEnd(), task.getBaselineEnd());
+
+    boolean plannedStartChanged = !Objects.equals(oldTask.getPlannedStart(), task.getPlannedStart());
+    boolean plannedEndChanged = !Objects.equals(oldTask.getPlannedEnd(), task.getPlannedEnd());
+
+    boolean calendarChanged = !Objects.equals(oldTask.getCalendarId(), task.getCalendarId())
+            && (task.getBaselineStart() != null || task.getPlannedStart() != null);
+
+    int duration = requestedDuration != null && requestedDuration > 0
+            ? requestedDuration
+            : previousDuration == null && task.getBaselineStart() != null && task.getBaselineEnd() != null
+                ? workingDuration(task, task.getBaselineStart(), task.getBaselineEnd())
+                : Math.max(1, previousDuration == null ? 1 : previousDuration);
+
+    // Start edits retain duration.
+    if (baselineStartChanged || plannedStartChanged || calendarChanged) {
+
+        LocalDate start = task.getBaselineStart() != null
+                ? task.getBaselineStart()
+                : task.getPlannedStart();
+
+        if (start != null) {
             LocalDate end = addWorkingDays(task, start, duration - 1);
+
             task.setBaselineStart(start);
             task.setBaselineEnd(end);
             task.setPlannedStart(start);
             task.setPlannedEnd(end);
             task.setDurationDays(duration);
-            if (newActualStart != null) task.setActualEnd(addWorkingDays(task, newActualStart, duration - 1));
-            return;
+
+            if (newActualStart != null) {
+                task.setActualEnd(addWorkingDays(task, newActualStart, duration - 1));
+            }
         }
-        if (baselineEndChanged || plannedEndChanged) {
-            LocalDate start = task.getBaselineStart() != null ? task.getBaselineStart() : task.getPlannedStart();
-            LocalDate end = task.getBaselineEnd() != null ? task.getBaselineEnd() : task.getPlannedEnd();
-            task.setBaselineStart(start);
-            task.setBaselineEnd(end);
-            task.setPlannedStart(start);
-            task.setPlannedEnd(end);
-            // An end without a start (e.g. an imported row) keeps its duration instead of failing.
-            if (start != null && end != null) task.setDurationDays(workingDuration(task, start, end));
-            return;
+        return;
+    }
+
+    // End edits retain start and recalculate duration.
+    if (baselineEndChanged || plannedEndChanged) {
+
+        LocalDate start = task.getBaselineStart() != null
+                ? task.getBaselineStart()
+                : task.getPlannedStart();
+
+        LocalDate end = task.getBaselineEnd() != null
+                ? task.getBaselineEnd()
+                : task.getPlannedEnd();
+
+        task.setBaselineStart(start);
+        task.setBaselineEnd(end);
+        task.setPlannedStart(start);
+        task.setPlannedEnd(end);
+
+        if (start != null && end != null) {
+            task.setDurationDays(workingDuration(task, start, end));
         }
-        if (actualStartChanged) {
-            task.setDurationDays(duration);
+        return;
+    }
+
+    if (actualStartChanged) {
+        task.setDurationDays(duration);
+
+        if (newActualStart != null) {
             task.setActualEnd(addWorkingDays(task, newActualStart, duration - 1));
-            return;
         }
-        if (actualEndChanged) {
-            if (newActualStart != null && newActualEnd != null) {
-                task.setDurationDays(workingDuration(task, newActualStart, newActualEnd));
+        return;
+    }
+
+    if (actualEndChanged) {
+        if (newActualStart != null && newActualEnd != null) {
+            task.setDurationDays(workingDuration(task, newActualStart, newActualEnd));
+        }
+        return;
+    }
+
+    if (requestedDuration != null && requestedDuration > 0) {
+
+        task.setDurationDays(requestedDuration);
+
+        if (durationChanged) {
+
+            if (baselineStart != null) {
+                task.setBaselineEnd(addWorkingDays(task, baselineStart, requestedDuration - 1));
+                task.setPlannedStart(baselineStart);
+                task.setPlannedEnd(task.getBaselineEnd());
             }
-            return;
-        }
 
-        if (requestedDuration != null && requestedDuration > 0) {
-            task.setDurationDays(requestedDuration);
-
-            if (durationChanged) {
-                if (baselineStart != null) {
-                    task.setBaselineEnd(addWorkingDays(task, baselineStart, requestedDuration - 1));
-                    task.setPlannedStart(baselineStart);
-                    task.setPlannedEnd(task.getBaselineEnd());
-                }
-                // Duration → ActualEnd
-                if (newActualStart != null) {
-                    task.setActualEnd(addWorkingDays(task, newActualStart, requestedDuration - 1));
-                }
-            } else if ((actualStartChanged || actualEndChanged) && newActualStart != null && newActualEnd != null) {
-                // Reverse: ActualStart/ActualEnd → Duration
-                task.setDurationDays(workingDuration(task, newActualStart, newActualEnd));
+            if (newActualStart != null) {
+                task.setActualEnd(addWorkingDays(task, newActualStart, requestedDuration - 1));
             }
-            return;
+        }
+        return;
+    }
+
+    if (plannedStart != null && task.getPlannedEnd() != null) {
+        task.setDurationDays(workingDuration(task, plannedStart, task.getPlannedEnd()));
+        return;
+    }
+
+    if (baselineStart != null && task.getBaselineEnd() != null) {
+        task.setDurationDays(workingDuration(task, baselineStart, task.getBaselineEnd()));
+
+        if (plannedStart == null) {
+            task.setPlannedStart(baselineStart);
         }
 
-        if (plannedStart != null && task.getPlannedEnd() != null) {
-            task.setDurationDays(workingDuration(task, plannedStart, task.getPlannedEnd()));
-            return;
-        }
-
-        if (baselineStart != null && task.getBaselineEnd() != null) {
-            task.setDurationDays(workingDuration(task, baselineStart, task.getBaselineEnd()));
-            if (plannedStart == null) task.setPlannedStart(baselineStart);
-            if (task.getPlannedEnd() == null) task.setPlannedEnd(task.getBaselineEnd());
+        if (task.getPlannedEnd() == null) {
+            task.setPlannedEnd(task.getBaselineEnd());
         }
     }
+}
+
 
     // ══════════════════════════════════════════════════════════════
     // MAP TO RESPONSE
     // ══════════════════════════════════════════════════════════════
     private LocalDate addWorkingDays(ProjectTask task, LocalDate start, int daysAfterStart) {
-        return workingDayService.addWorkingDays(task.getProjectId(), task.getOrganisationId(), start, daysAfterStart);
+        return workingDayService.addWorkingDays(task.getProjectId(), task.getOrganisationId(),
+                task.getCalendarId(), start, daysAfterStart);
     }
 
     private int workingDuration(ProjectTask task, LocalDate start, LocalDate end) {
-        return workingDayService.workingDuration(task.getProjectId(), task.getOrganisationId(), start, end);
+        return workingDayService.workingDuration(task.getProjectId(), task.getOrganisationId(),
+                task.getCalendarId(), start, end);
     }
-
     public ProjectScheduleTaskResponse mapToResponse(ProjectTask task) {
         List<TaskDependency> deps = taskDependencyRepository
                 .findByProjectIdAndSuccessorTaskId(task.getProjectId(), task.getId());
@@ -1052,6 +1113,7 @@ public class ProjectTaskService {
                 .setDisplayOrder(task.getDisplayOrder())
                 .setCustomerMilestone(task.getCustomerMilestone())
                 .setMilestoneTypeId(task.getMilestoneTypeId())
+                .setCalendarId(task.getCalendarId())
                 .setAssignedUserId(task.getAssignedUser() != null ? task.getAssignedUser().getId() : null)
                 .setAssignedUserName(task.getAssignedUser() != null ? task.getAssignedUser().getFullName() : null)
                 .setDependencies(depDtos)
@@ -1123,9 +1185,25 @@ public class ProjectTaskService {
             task.setScheduleMode(req.getScheduleMode() != null ? req.getScheduleMode() : "AUTO");
             task.setStatus(req.getStatus() != null ? req.getStatus() : "NOT_STARTED");
             task.setColor(req.getColor());
-
+         // Après task.setColor(req.getColor());
+            if (req.isCalendarIdPresent()) {
+                if (req.getCalendarId() != null) {
+                    boolean valid = calendarRepository
+                            .findByIdAndOrganisationId(req.getCalendarId(), organisationId)
+                            .filter(c -> projectId.equals(c.getProjectId()))
+                            .isPresent();
+                    if (!valid) throw importError(i + 1, "calendar does not belong to this project");
+                }
+                String type = task.getTaskType();
+                if ("MILESTONE".equals(type) || "SUMMARY".equals(type)) {
+                    task.setCalendarId(null);
+                } else {
+                    task.setCalendarId(req.getCalendarId());
+                }
+            }
             String parentWbs = parentWbs(req.getWbsCode());
             task.setParentId(parentWbs == null ? null : importedByWbs.get(parentWbs).getId());
+           
             resolveDatesAndDuration(task, req, new ProjectTask());
             if (task.getDurationDays() == null) task.setDurationDays(calculateImportedDuration(task));
             normalizeMilestone(task);
@@ -1355,6 +1433,8 @@ public class ProjectTaskService {
         copy.setResourceType(source.getResourceType());
         copy.setResourceTypeCode(source.getResourceTypeCode());
         copy.setCustomerMilestone(source.getCustomerMilestone());
+        copy.setCalendarId(source.getCalendarId());  // ✅ AJOUTER
+        copy.setTaskType(source.getTaskType()); 
         return copy;
     }
 

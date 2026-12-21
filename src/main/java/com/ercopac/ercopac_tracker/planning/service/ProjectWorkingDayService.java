@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Shared working-day calculations for the active project calendar. */
+/** Shared working-day calculations: a task's own calendar, else the project's default calendar. */
 @Service
 public class ProjectWorkingDayService {
 
@@ -24,9 +24,20 @@ public class ProjectWorkingDayService {
         this.calendarRepository = calendarRepository;
     }
 
+    // Existing signatures keep working: they use the project default calendar.
     public LocalDate addWorkingDays(Long projectId, Long organisationId, LocalDate start, int daysAfterStart) {
+        return addWorkingDays(projectId, organisationId, null, start, daysAfterStart);
+    }
+
+    public int workingDuration(Long projectId, Long organisationId, LocalDate start, LocalDate end) {
+        return workingDuration(projectId, organisationId, null, start, end);
+    }
+
+    /** calendarId == null (or unknown / foreign) falls back to the project default calendar. */
+    public LocalDate addWorkingDays(Long projectId, Long organisationId, Long calendarId,
+                                    LocalDate start, int daysAfterStart) {
         if (start == null || daysAfterStart == 0) return start;
-        Set<DayOfWeek> workingDays = workingDays(projectId, organisationId);
+        Set<DayOfWeek> workingDays = workingDays(projectId, organisationId, calendarId);
         LocalDate cursor = start;
         int remaining = Math.abs(daysAfterStart);
         int direction = daysAfterStart < 0 ? -1 : 1;
@@ -37,10 +48,11 @@ public class ProjectWorkingDayService {
         return cursor;
     }
 
-    public int workingDuration(Long projectId, Long organisationId, LocalDate start, LocalDate end) {
+    public int workingDuration(Long projectId, Long organisationId, Long calendarId,
+                               LocalDate start, LocalDate end) {
         if (start == null || end == null) return 1;
         if (end.isBefore(start)) return 1;
-        Set<DayOfWeek> workingDays = workingDays(projectId, organisationId);
+        Set<DayOfWeek> workingDays = workingDays(projectId, organisationId, calendarId);
         int duration = 0;
         for (LocalDate cursor = start; !cursor.isAfter(end); cursor = cursor.plusDays(1)) {
             if (workingDays.contains(cursor.getDayOfWeek())) duration++;
@@ -48,7 +60,19 @@ public class ProjectWorkingDayService {
         return Math.max(1, duration);
     }
 
-    private Set<DayOfWeek> workingDays(Long projectId, Long organisationId) {
+    private Set<DayOfWeek> workingDays(Long projectId, Long organisationId, Long calendarId) {
+        if (calendarId != null) {
+            Set<DayOfWeek> own = calendarRepository.findByIdAndOrganisationId(calendarId, organisationId)
+                    .filter(calendar -> projectId.equals(calendar.getProjectId()))
+                    .map(ProjectCalendar::getWorkingDays)
+                    .map(this::parseWorkingDays)
+                    .orElse(Set.of());
+            if (!own.isEmpty()) return own;
+        }
+        return defaultWorkingDays(projectId, organisationId);
+    }
+
+    private Set<DayOfWeek> defaultWorkingDays(Long projectId, Long organisationId) {
         return calendarRepository.findByProjectIdAndOrganisationIdAndIsDefaultTrue(projectId, organisationId)
                 .map(ProjectCalendar::getWorkingDays)
                 .map(this::parseWorkingDays)

@@ -126,7 +126,11 @@ public class ProjectTask {
     // ── MILESTONE TYPE RELATIONSHIP ──────────────────────────────
     @Column(name = "milestone_type_id")
     private Long milestoneTypeId;
+    @Column(name = "calendar_id")
+    private Long calendarId;
 
+    public Long getCalendarId() { return calendarId; }
+    public void setCalendarId(Long calendarId) { this.calendarId = calendarId; }
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "milestone_type_id", insertable = false, updatable = false)
     private com.ercopac.ercopac_tracker.milestone.domain.MilestoneType milestoneType;

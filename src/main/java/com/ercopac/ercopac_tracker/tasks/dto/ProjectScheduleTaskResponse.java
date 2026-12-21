@@ -46,7 +46,13 @@ public class ProjectScheduleTaskResponse {
 
     private Long assignedUserId;
     private String assignedUserName;
+    private Long calendarId;
 
+    public Long getCalendarId() { return calendarId; }
+    public ProjectScheduleTaskResponse setCalendarId(Long calendarId) {
+        this.calendarId = calendarId;
+        return this;
+    }
     public ProjectScheduleTaskResponse() {
     }
     public Long getParentId() { return parentId; }
