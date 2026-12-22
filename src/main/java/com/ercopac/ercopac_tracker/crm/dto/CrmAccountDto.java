@@ -8,5 +8,5 @@ public record CrmAccountDto(
         String address, String phone, String website, String employees,
         BigDecimal annualRevenue, String currency, Long ownerId, String ownerName,
         String notes, long leadCount, long opportunityCount, BigDecimal pipelineValue,
-        LocalDateTime createdAt, LocalDateTime updatedAt
+        LocalDateTime createdAt, LocalDateTime updatedAt, String postalCode
 ) {}

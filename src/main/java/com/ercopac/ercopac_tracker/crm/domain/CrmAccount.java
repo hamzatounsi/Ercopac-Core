@@ -22,6 +22,7 @@ public class CrmAccount {
     @Column(length = 100) private String country;
     @Column(length = 100) private String city;
     @Column(length = 300) private String address;
+    @Column(name = "postal_code", length = 20) private String postalCode;
     @Column(length = 40) private String phone;
     @Column(length = 250) private String website;
     @Column(length = 50) private String employees;
@@ -49,6 +50,8 @@ public class CrmAccount {
     public void setCity(String value) { city = value; }
     public String getAddress() { return address; }
     public void setAddress(String value) { address = value; }
+    public String getPostalCode() { return postalCode; }
+    public void setPostalCode(String value) { postalCode = value; }
     public String getPhone() { return phone; }
     public void setPhone(String value) { phone = value; }
     public String getWebsite() { return website; }

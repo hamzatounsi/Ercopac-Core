@@ -224,6 +224,12 @@ public class CrmService {
     // ==========================================
     // HELPERS & SECURITY
     // ==========================================
+    /** The organisation the current user may work in for this request (same rules as every CRM endpoint). */
+    @Transactional(readOnly = true)
+    public Long accessibleOrganisationId(Long requestedOrganisationId) {
+        return tenant(requestedOrganisationId);
+    }
+
     private Long tenant(Long requestedOrganisationId) {
         if (security.isPlatformUser()) {
             if (requestedOrganisationId == null) throw badRequest("An organisation is required.");
@@ -400,6 +406,7 @@ public class CrmService {
         entity.setCountry(blank(dto.country()));
         entity.setCity(blank(dto.city()));
         entity.setAddress(blank(dto.address()));
+        entity.setPostalCode(blank(dto.postalCode()));
         entity.setPhone(blank(dto.phone()));
         entity.setWebsite(blank(dto.website()));
         entity.setEmployees(blank(dto.employees()));
@@ -422,7 +429,7 @@ public class CrmService {
                 entity.getAddress(), entity.getPhone(), entity.getWebsite(), entity.getEmployees(), entity.getAnnualRevenue(),
                 entity.getCurrency(), entity.getOwner() == null ? null : entity.getOwner().getId(),
                 entity.getOwner() == null ? null : entity.getOwner().getFullName(), entity.getNotes(), leads, opportunities,
-                pipeline, entity.getCreatedAt(), entity.getUpdatedAt());
+                pipeline, entity.getCreatedAt(), entity.getUpdatedAt(), entity.getPostalCode());
     }
 
     private void syncLegacyAccountNames(Long organisationId, CrmAccount entity) {
@@ -576,9 +583,17 @@ public class CrmService {
     }
 
     public CrmLeadDto createLead(Long requestedOrganisationId, CrmLeadDto dto) {
+        return createLead(requestedOrganisationId, dto, false);
+    }
+
+    /**
+     * accountOptional is only used by the business card scanner, which may save a lead whose company
+     * could not be read. Manual lead creation always goes through the strict variant above.
+     */
+    CrmLeadDto createLead(Long requestedOrganisationId, CrmLeadDto dto, boolean accountOptional) {
         Organisation organisation = organisation(requestedOrganisationId);
         CrmLead entity = new CrmLead(); entity.setOrganisation(organisation);
-        mapLead(entity, dto, true);
+        mapLead(entity, dto, true, accountOptional);
         entity = leadRepo.save(entity);
         logActivity(organisation, currentUser(), CrmActivity.ActivityType.LEAD_CREATED,
                 "New lead created: " + entity.getFullName(), entity, null);
@@ -587,7 +602,9 @@ public class CrmService {
 
     public CrmLeadDto updateLead(Long requestedOrganisationId, Long leadId, CrmLeadDto dto) {
         CrmLead entity = lead(tenant(requestedOrganisationId), leadId);
-        mapLead(entity, dto, false);
+        // A lead saved from a business card without a company can be completed later; it may stay without
+        // an account until one is chosen. A lead that has an account cannot lose it.
+        mapLead(entity, dto, false, entity.getAccount() == null);
         return toLeadDto(leadRepo.save(entity));
     }
 
@@ -615,11 +632,12 @@ public class CrmService {
         return toOpportunityDto(entity);
     }
 
-    private void mapLead(CrmLead entity, CrmLeadDto dto, boolean creating) {
+    private void mapLead(CrmLead entity, CrmLeadDto dto, boolean creating, boolean accountOptional) {
         requireText(dto.getFullName(), "Lead name is required.");
-        if (dto.getAccountId() == null) throw badRequest("An account is required for every lead.");
-        CrmAccount selectedAccount = account(entity.getOrganisation().getId(), dto.getAccountId());
-        entity.setFullName(dto.getFullName().trim()); entity.setAccount(selectedAccount); entity.setCompany(selectedAccount.getName());
+        if (dto.getAccountId() == null && !accountOptional) throw badRequest("An account is required for every lead.");
+        CrmAccount selectedAccount = dto.getAccountId() == null ? null : account(entity.getOrganisation().getId(), dto.getAccountId());
+        entity.setFullName(dto.getFullName().trim()); entity.setAccount(selectedAccount);
+        entity.setCompany(selectedAccount == null ? null : selectedAccount.getName());
         entity.setJobTitle(blank(dto.getJobTitle())); entity.setEmail(blank(dto.getEmail())); entity.setPhone(blank(dto.getPhone()));
         entity.setMobile(blank(dto.getMobile())); entity.setRating(blank(dto.getRating()));
         if (dto.getSource() != null) entity.setSource(parseEnum(CrmLead.Source.class, dto.getSource(), "lead source"));
