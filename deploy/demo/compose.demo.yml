@@ -1,0 +1,197 @@
+# Isolated client-demonstration stack for demo.projectumall.com (4D Planning).
+# Own project name, containers, networks, volumes and secrets: nothing here is shared with the
+# production or staging stacks. Start/stop it on its own (see deploy/demo/README.md).
+name: projectum-demo
+
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16.4-alpine
+    container_name: projectum-demo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DEMO_DB_NAME:-projectum_demo}
+      POSTGRES_USER: ${DEMO_DB_USER:-projectum_demo}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    # Sized for a shared 4 GB VPS: small buffers, few connections.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30", "-c", "work_mem=4MB"]
+    secrets:
+      - source: db_password
+        target: db_password
+    volumes:
+      - demo-postgres-data:/var/lib/postgresql/data
+    networks:
+      - demo-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 320m
+    cpus: 0.50
+    pids_limit: 150
+    security_opt:
+      - no-new-privileges:true
+    logging: *bounded-logging
+
+  backend:
+    image: projectum-demo-backend:${BACKEND_IMAGE_TAG:-local}
+    container_name: projectum-demo-backend
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # "demo" layers the 4D settings on top of the staging hardening (fictional data, no legacy seeders).
+      SPRING_PROFILES_ACTIVE: staging,demo
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DEMO_DB_NAME:-projectum_demo}
+      SPRING_DATASOURCE_USERNAME: ${DEMO_DB_USER:-projectum_demo}
+      FRONTEND_BASE_URL: ${DEMO_PUBLIC_URL:?Set DEMO_PUBLIC_URL in the demo .env file}
+      # Fictional organisation, accounts and projects only.
+      APP_STAGING_SEED_ENABLED: ${APP_STAGING_SEED_ENABLED:-true}
+      APP_4D_DEMO_SEED_ENABLED: ${APP_4D_DEMO_SEED_ENABLED:-true}
+      # The feature flag: explicitly on for this environment only.
+      PROJECTUM_4D_PLANNING_ENABLED: ${PROJECTUM_4D_PLANNING_ENABLED:-false}
+      PROJECTUM_4D_MAX_UPLOAD_MB: ${PROJECTUM_4D_MAX_UPLOAD_MB:-100}
+      MULTIPART_MAX_FILE_SIZE: ${MULTIPART_MAX_FILE_SIZE:-105MB}
+      MULTIPART_MAX_REQUEST_SIZE: ${MULTIPART_MAX_REQUEST_SIZE:-106MB}
+      # StagingTwoFactorBypass only accepts the skip with this value and the staging profile.
+      PROJECTUM_DEPLOYMENT_ENV: staging
+      PROJECTUM_SKIP_EMAIL_2FA: ${PROJECTUM_SKIP_EMAIL_2FA:-true}
+      AUTH_JWT_ACCEPT_LEGACY_TOKENS: "false"
+      # No e-mail leaves the demo; no mail credentials are needed.
+      APP_MAIL_DELIVERY_ENABLED: "false"
+      MAIL_PASSWORD: ""
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65.0 -XX:+ExitOnOutOfMemoryError -XX:+UseSerialGC
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
+      - source: jwt_secret
+        target: jwt.secret
+      - source: two_factor_secret
+        target: auth.two-factor.secret
+      - source: demo_password
+        target: app.staging-seed.password
+    volumes:
+      - demo-uploads:/app/uploads
+      # Uploaded CAD files live on their own volume (projectum.four-d-planning.storage-path).
+      - demo-cad-models:/app/uploads/cad-models
+      - demo-backend-logs:/app/logs
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    expose:
+      - "10000"
+    networks:
+      - demo-internal
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/10000;
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          timeout 5 cat <&3 | grep -q '"status":"UP"'
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 256
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      org.opencontainers.image.revision: ${BACKEND_DEPLOYMENT_ID:-manual}
+      com.ercopac.environment: demo
+    logging: *bounded-logging
+
+  frontend:
+    image: projectum-demo-frontend:${FRONTEND_IMAGE_TAG:-local}
+    container_name: projectum-demo-frontend
+    build:
+      context: ../../../frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ../../../frontend/nginx.demo.conf:/etc/nginx/conf.d/default.conf:ro
+    tmpfs:
+      # Uploads are buffered by nginx before reaching the backend.
+      - /var/cache/nginx:size=160m
+      - /var/run:size=1m
+    ports:
+      # Loopback only: the host nginx terminates TLS for demo.projectumall.com.
+      - "127.0.0.1:${DEMO_HTTP_PORT:-18090}:80"
+    networks:
+      - demo-internal
+      - demo-edge
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    mem_limit: 96m
+    cpus: 0.50
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      org.opencontainers.image.revision: ${FRONTEND_DEPLOYMENT_ID:-manual}
+      com.ercopac.environment: demo
+    logging: *bounded-logging
+
+networks:
+  demo-internal:
+    name: projectum-demo-internal
+    internal: true
+    labels:
+      com.ercopac.environment: demo
+  demo-edge:
+    name: projectum-demo-edge
+    driver: bridge
+    labels:
+      com.ercopac.environment: demo
+
+volumes:
+  demo-postgres-data:
+    name: projectum-demo-postgres-data
+    labels:
+      com.ercopac.environment: demo
+  demo-uploads:
+    name: projectum-demo-uploads
+    labels:
+      com.ercopac.environment: demo
+  demo-cad-models:
+    name: projectum-demo-cad-models
+    labels:
+      com.ercopac.environment: demo
+  demo-backend-logs:
+    name: projectum-demo-backend-logs
+    labels:
+      com.ercopac.environment: demo
+
+secrets:
+  db_password:
+    file: ../../../secrets/postgres_password
+  jwt_secret:
+    file: ../../../secrets/jwt_secret
+  two_factor_secret:
+    file: ../../../secrets/two_factor_secret
+  demo_password:
+    file: ../../../secrets/demo_password
