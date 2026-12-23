@@ -152,8 +152,117 @@ class CrmBusinessCardIntegrationTest {
         ResponseEntity<Map> saved = save(salesA, orgA, lead("Manual Entry", null, acmeA.getId()), null);
         assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(saved.getBody()).containsEntry("accountCreated", false).containsEntry("accountId", acmeA.getId().intValue());
-        // without an account and without a company the request is refused
-        assertThat(save(salesA, orgA, lead("No Company", null, null), null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void cardWithoutCompanyCreatesALeadWithoutAccount() {
+        long accountsBefore = accounts.count();
+        Map<String, Object> card = lead("No Company", null, null);
+        card.put("phone", "+33 1 23 45 67 89");
+        ResponseEntity<Map> saved = save(salesA, orgA, card, account("", null));
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(saved.getBody()).containsEntry("accountCreated", false).containsEntry("accountId", null);
+        Map lead = (Map) saved.getBody().get("lead");
+        assertThat(lead).containsEntry("fullName", "No Company").containsEntry("phone", "+33 1 23 45 67 89")
+                .containsEntry("email", null).containsEntry("company", null);
+        assertThat(accounts.count()).isEqualTo(accountsBefore);
+        // a personal mailbox is not company information either
+        ResponseEntity<Map> personal = save(salesA, orgA, lead("Gmail User", "gmail.user@gmail.com", null), null);
+        assertThat(personal.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(personal.getBody()).containsEntry("accountId", null);
+        assertThat(accounts.count()).isEqualTo(accountsBefore);
+    }
+
+    @Test
+    void cardWithoutNameGetsATitleFromWhatWasRead() {
+        ResponseEntity<Map> companyOnly = save(salesA, orgA, lead(null, null, null), account("Kappa Engineering Srl", null));
+        assertThat(companyOnly.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(companyOnly.getBody()).containsEntry("accountCreated", true);
+        assertThat((Map) companyOnly.getBody().get("lead"))
+                .containsEntry("fullName", "Business card contact - Kappa Engineering Srl").containsEntry("email", null);
+
+        ResponseEntity<Map> emailOnly = save(salesA, orgA, lead("  ", "info@unknown-company.example", null), null);
+        assertThat(emailOnly.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat((Map) emailOnly.getBody().get("lead"))
+                .containsEntry("fullName", "Business card contact - info@unknown-company.example")
+                .containsEntry("accountId", null);
+
+        Map<String, Object> phoneOnly = lead(null, null, null);
+        phoneOnly.put("mobile", "+39 333 123 4567");
+        ResponseEntity<Map> phone = save(salesA, orgA, phoneOnly, null);
+        assertThat(phone.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat((Map) phone.getBody().get("lead")).containsEntry("fullName", "Business card contact - +39 333 123 4567");
+    }
+
+    @Test
+    void cardWithoutEmailOrPhoneStillCreatesTheLead() {
+        ResponseEntity<Map> saved = save(salesA, orgA, lead("Marco Neri", null, null), account("Neri Costruzioni", null));
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        Map lead = (Map) saved.getBody().get("lead");
+        assertThat(lead).containsEntry("email", null).containsEntry("phone", null).containsEntry("mobile", null)
+                .containsEntry("accountName", "Neri Costruzioni");
+    }
+
+    @Test
+    void businessDomainAloneAssociatesAnExistingAccountButNeverInventsOne() {
+        long accountsBefore = accounts.count();
+        ResponseEntity<Map> known = save(salesA, orgA, lead("Domain Only", "d.only@acme-logistique.fr", null), null);
+        assertThat(known.getBody()).containsEntry("accountId", acmeA.getId().intValue()).containsEntry("accountCreated", false);
+        ResponseEntity<Map> unknown = save(salesA, orgA, lead("Other Domain", "o.d@brand-new-domain.example", null), null);
+        assertThat(unknown.getBody()).containsEntry("accountId", null).containsEntry("accountCreated", false);
+        assertThat(accounts.count()).isEqualTo(accountsBefore);
+    }
+
+    @Test
+    void cardWithNothingUsableIsRefused() {
+        Map<String, Object> empty = lead(" ", " ", null);
+        empty.put("jobTitle", null);
+        ResponseEntity<Map> response = save(salesA, orgA, empty, account(" ", ""));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(leads.findByOrganisation_IdAndActiveTrueOrderByCreatedAtDesc(orgA.getId())).isEmpty();
+    }
+
+    @Test
+    void repeatedSubmissionReturnsTheLeadAlreadyCreated() {
+        long accountsBefore = accounts.count();
+        ResponseEntity<Map> first = save(salesA, orgA, lead("Eva Rot", "eva@rot-bau.de", null), account("Rot Bau GmbH", "rot-bau.de"));
+        ResponseEntity<Map> second = save(salesA, orgA, lead("Eva Rot", "eva@rot-bau.de", null), account("Rot Bau GmbH", "rot-bau.de"));
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(second.getBody()).containsEntry("alreadyCreated", true).containsEntry("accountCreated", false);
+        assertThat(((Map) second.getBody().get("lead")).get("id")).isEqualTo(((Map) first.getBody().get("lead")).get("id"));
+        assertThat(leads.findByOrganisation_IdAndActiveTrueOrderByCreatedAtDesc(orgA.getId())).hasSize(1);
+        assertThat(accounts.count()).isEqualTo(accountsBefore + 1);
+
+        // a card without a company is protected too
+        save(salesA, orgA, lead(null, "solo@unknown.example", null), null);
+        ResponseEntity<Map> again = save(salesA, orgA, lead(null, "solo@unknown.example", null), null);
+        assertThat(again.getBody()).containsEntry("alreadyCreated", true);
+        assertThat(leads.findByOrganisation_IdAndActiveTrueOrderByCreatedAtDesc(orgA.getId())).hasSize(2);
+    }
+
+    @Test
+    void incompleteLeadCanBeCompletedLaterWhileManualCreationStillRequiresAnAccount() {
+        Map lead = (Map) save(salesA, orgA, lead("Later Completed", null, null), null).getBody().get("lead");
+        String leadUrl = "/api/crm/organisations/" + orgA.getId() + "/leads/" + lead.get("id");
+        Map<String, Object> edit = new HashMap<>(lead);
+        edit.put("phone", "+33 6 00 00 00 00");
+        ResponseEntity<Map> stillNoAccount = rest.exchange(leadUrl, HttpMethod.PUT, auth(salesA, edit), Map.class);
+        assertThat(stillNoAccount.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(stillNoAccount.getBody()).containsEntry("phone", "+33 6 00 00 00 00").containsEntry("accountId", null);
+
+        edit.put("accountId", acmeA.getId());
+        ResponseEntity<Map> withAccount = rest.exchange(leadUrl, HttpMethod.PUT, auth(salesA, edit), Map.class);
+        assertThat(withAccount.getBody()).containsEntry("accountId", acmeA.getId().intValue());
+        // once attached, the account cannot be removed again
+        edit.put("accountId", null);
+        assertThat(rest.exchange(leadUrl, HttpMethod.PUT, auth(salesA, edit), Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // manual lead creation is unchanged: an account is required
+        assertThat(rest.exchange("/api/crm/organisations/" + orgA.getId() + "/leads", HttpMethod.POST,
+                auth(salesA, lead("Manual Without Account", "m@example.test", null)), Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test

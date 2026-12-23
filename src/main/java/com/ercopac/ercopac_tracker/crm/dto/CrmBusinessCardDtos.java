@@ -16,8 +16,13 @@ public final class CrmBusinessCardDtos {
 
     public record MatchResult(List<AccountCandidate> accounts, List<DuplicateLead> duplicateLeads) {}
 
-    /** lead.accountId set: use that account. Otherwise account carries the company read from the card. */
+    /**
+     * lead.accountId set: use that account. Otherwise account carries the company read from the card; without a
+     * readable company the lead is saved without an account (it can be completed later).
+     */
     public record SaveRequest(CrmLeadDto lead, CrmAccountDto account) {}
 
-    public record SaveResult(CrmLeadDto lead, Long accountId, String accountName, boolean accountCreated) {}
+    /** alreadyCreated: the same card was just saved (repeated submission); the existing lead is returned. */
+    public record SaveResult(CrmLeadDto lead, Long accountId, String accountName, boolean accountCreated,
+                             boolean alreadyCreated) {}
 }

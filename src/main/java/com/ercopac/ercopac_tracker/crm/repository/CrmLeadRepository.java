@@ -35,6 +35,8 @@ public interface CrmLeadRepository extends JpaRepository<CrmLead, Long> {
     long countByOrganisation_IdAndActiveTrue(Long orgId);
 
     List<CrmLead> findByOrganisation_IdAndEmailIgnoreCaseAndActiveTrue(Long orgId, String email);
+
+    List<CrmLead> findByOrganisation_IdAndFullNameIgnoreCaseAndCreatedAtAfter(Long orgId, String fullName, java.time.LocalDateTime after);
     
     
     // Lead-source aggregation for the CRM dashboard and reports.

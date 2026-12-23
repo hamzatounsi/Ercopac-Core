@@ -48,7 +48,9 @@ public class ProjectAccessService {
                     .orElseThrow(() -> new IllegalArgumentException("Project not found"));
         }
         Long organisationId = requireOrganisationId();
-        return (securityUtils.hasAnyRole("PROJECT_MANAGER")
+        boolean restrictToOwnedProjects = securityUtils.hasAnyRole("PROJECT_MANAGER")
+                && !securityUtils.hasAnyRole("PROJECT_MANAGER_LEAD");
+        return (restrictToOwnedProjects
                 ? projectRepository.findByIdAndOrganisationIdAndProjectManagerId(
                         projectId, organisationId, securityUtils.getCurrentUserId())
                 : projectRepository.findByIdAndOrganisationId(projectId, organisationId))
