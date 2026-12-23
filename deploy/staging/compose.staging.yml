@@ -124,6 +124,9 @@ services:
     build:
       context: ../../../frontend
       dockerfile: Dockerfile
+      args:
+        # Node heap (MB) for the Angular build; 1024 (the Dockerfile default) runs out of memory.
+        NODE_MAX_OLD_SPACE: ${FRONTEND_NODE_MAX_OLD_SPACE:-2048}
     restart: unless-stopped
     depends_on:
       backend:
