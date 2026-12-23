@@ -31,7 +31,9 @@ server {
     ssl_session_cache shared:ProjectumStagingTLS:10m;
 
     add_header Strict-Transport-Security "max-age=31536000" always;
-    client_max_body_size 25m;
+    # 4D Planning CAD models (100 MB + multipart overhead); the frontend container keeps 25 MB
+    # for every other API call.
+    client_max_body_size 110m;
 
     location / {
         proxy_pass http://127.0.0.1:18080;

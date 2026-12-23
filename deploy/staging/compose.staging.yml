@@ -66,6 +66,15 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-info@projectumall.com}
       APP_MAIL_DELIVERY_ENABLED: ${APP_MAIL_DELIVERY_ENABLED:-false}
+      # 4D Planning (off unless the .env enables it). CAD models up to 100 MB; multipart limits sit just
+      # above it and below the 110 MB nginx limit. Models are stored under the uploads volume.
+      PROJECTUM_4D_PLANNING_ENABLED: ${PROJECTUM_4D_PLANNING_ENABLED:-false}
+      PROJECTUM_4D_MAX_UPLOAD_MB: ${PROJECTUM_4D_MAX_UPLOAD_MB:-100}
+      PROJECTUM_4D_STORAGE_PATH: /app/uploads/cad-models
+      MULTIPART_MAX_FILE_SIZE: ${MULTIPART_MAX_FILE_SIZE:-105MB}
+      MULTIPART_MAX_REQUEST_SIZE: ${MULTIPART_MAX_REQUEST_SIZE:-106MB}
+      # Uploads are buffered on disk, not in the 64 MB /tmp tmpfs (too small for a 100 MB model).
+      SPRING_SERVLET_MULTIPART_LOCATION: /app/upload-tmp
     secrets:
       - source: db_password
         target: spring.datasource.password
@@ -78,6 +87,7 @@ services:
     volumes:
       - uploads:/app/uploads
       - backend-logs:/app/logs
+      - upload-tmp:/app/upload-tmp
     tmpfs:
       - /tmp:size=64m,mode=1777
     expose:
@@ -163,6 +173,9 @@ volumes:
     labels:
       com.ercopac.environment: staging
   backend-logs:
+    labels:
+      com.ercopac.environment: staging
+  upload-tmp:
     labels:
       com.ercopac.environment: staging
 
